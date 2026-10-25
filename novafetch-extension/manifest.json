@@ -1,0 +1,59 @@
+{
+  "manifest_version": 3,
+  "name": "NovaFetch Browser Integration",
+  "version": "0.1.0",
+  "description": "Sends download links from Chrome to the NovaFetch download manager via Native Messaging.",
+
+  "permissions": [
+    "webRequest",
+    "nativeMessaging",
+    "downloads",
+    "contextMenus",
+    "notifications",
+    "storage",
+    "cookies",
+    "tabs",
+    "activeTab"
+  ],
+
+  "host_permissions": [
+    "<all_urls>"
+  ],
+
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.youtube.com/*",
+        "*://*.youtu.be/*",
+        "*://*.vimeo.com/*",
+        "*://*.dailymotion.com/*",
+        "*://*.twitch.tv/*",
+        "<all_urls>"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "NovaFetch",
+    "default_icon": {
+      "16":  "icons/icon16.png",
+      "48":  "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+
+  "icons": {
+    "16":  "icons/icon16.png",
+    "48":  "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

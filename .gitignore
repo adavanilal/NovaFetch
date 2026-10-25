@@ -1,0 +1,46 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Virtual environments
+.env
+.venv
+env/
+venv/
+ENV/
+
+# Database and logs
+*.db
+*.sqlite
+*.sqlite3
+*.log
+novafetch-host/host.log
+
+# Temporary and download files
+*.tmp
+*.part
+*.ytdl
+*.novafetch
+NovaFetch_temp/
+
+# IDE and Editor configs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS generated files
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Chrome Extension build artifacts
+*.crx
+*.pem
