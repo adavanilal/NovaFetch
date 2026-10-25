@@ -125,17 +125,55 @@ def package_desktop():
     print(f"   ✓ Desktop bundle packaged: {out_zip.stat().st_size:,} bytes")
     return out_zip
 
+def package_standalone_exe():
+    exe_dir = DIST_DIR / "NovaFetch"
+    if not (exe_dir / "NovaFetch.exe").exists():
+        return None
+
+    out_zip = DIST_DIR / f"NovaFetch-v{VERSION}-Windows-x64.zip"
+    print(f"📦 Packaging Standalone Windows Exe -> {out_zip.name}...")
+
+    host_target = exe_dir / "novafetch-host"
+    if not host_target.exists():
+        shutil.copytree(
+            REPO_ROOT / "novafetch-host",
+            host_target,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "host.log")
+        )
+
+    install_bridge_bat = exe_dir / "Install_Browser_Bridge.bat"
+    install_bridge_bat.write_text(
+        "@echo off\r\n"
+        "title NovaFetch - Browser Bridge Installer\r\n"
+        "cd /d \"%~dp0novafetch-host\"\r\n"
+        "python install.py\r\n"
+        "pause\r\n",
+        encoding="utf-8"
+    )
+
+    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
+        for root, dirs, files in os.walk(exe_dir):
+            for file in files:
+                full_path = Path(root) / file
+                arc_name = full_path.relative_to(DIST_DIR)
+                z.write(full_path, arc_name)
+
+    print(f"   ✓ Standalone Exe release packaged: {out_zip.stat().st_size:,} bytes")
+    return out_zip
+
 def main():
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     ext_zip = package_extension()
     app_zip = package_desktop()
+    exe_zip = package_standalone_exe()
 
     # Generate Checksums
     checksums_file = DIST_DIR / "SHA256SUMS.txt"
-    lines = [
-        f"{sha256_file(ext_zip)}  {ext_zip.name}",
-        f"{sha256_file(app_zip)}  {app_zip.name}",
-    ]
+    zips = [ext_zip, app_zip]
+    if exe_zip:
+        zips.append(exe_zip)
+
+    lines = [f"{sha256_file(z)}  {z.name}" for z in zips]
     checksums_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"🔒 SHA256 Checksums written to {checksums_file.name}")
     print("\n✅ All release artifacts built successfully in dist/:\n" + "\n".join(f"   • {l}" for l in lines))
