@@ -1,0 +1,1 @@
+"""NovaFetch Desktop UI package."""

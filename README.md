@@ -4,151 +4,125 @@
 [![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
 [![Chrome Extension: MV3](https://img.shields.io/badge/Chrome%20Extension-Manifest%20V3-orange.svg)](novafetch-extension/)
 [![Platform: Windows 11 / 10](https://img.shields.io/badge/Platform-Windows%2011%20%2F%2010-0078D6.svg)](https://microsoft.com/windows)
-[![Release: v1.0.0](https://img.shields.io/badge/Release-v1.0.0-purple.svg)](dist/)
+[![Release: v1.1.0](https://img.shields.io/badge/Release-v1.1.0-purple.svg)](dist/)
 
-**NovaFetch** is an independent, high-performance Internet Download Manager alternative designed for power users. It combines a multi-connection segmented HTTP acceleration engine with an in-depth video stream extractor, full browser integration via Chrome Native Messaging, and a modern Windows 11 dark-mode user interface.
+**NovaFetch** is an independent, high-performance Internet Download Manager alternative designed for power users. It ships as a **single standalone `NovaFetch.exe`** (requiring no Python installation) paired with the `novafetch-extension/` Manifest V3 browser extension.
 
 ---
 
-## 🌟 Key Features
+## ✨ What's New in v1.1.0
 
-### 🚀 High-Speed Segmented HTTP/HTTPS Engine
-- **1 to 16 Parallel Connections:** Accelerates downloads by dividing files into concurrent byte-range chunks.
-- **Dynamic Sparse File Assembly:** Direct seek-and-write assembly ensures instant file allocation without post-download stitching delays.
-- **Resilient Pause & Resume:** Checkpoint state stored in real-time, allowing interrupted downloads to resume from the exact byte offset.
+- **Single-Executable Dual-Mode `NovaFetch.exe`:** One PyInstaller `--onefile` executable acts as both the Desktop GUI + `127.0.0.1:7878` listener and the Chrome/Edge Native Messaging host (`--native-host` / `chrome-extension://...`), with FFmpeg (`imageio_ffmpeg`) bundled inside.
+- **Zero-Config Native Host Registration:** Launching `NovaFetch.exe` automatically writes `%APPDATA%\NovaFetch\com.novafetch.host.json` (UTF-8) and registers `HKCU` Native Messaging keys for both **Google Chrome** and **Microsoft Edge**.
+- **Dynamic Work-Stealing Segmentation:** Faster workers automatically split remaining byte ranges (`> 512 KB`) from slower connections mid-download, plus strict HTTP `206` verification, `ETag`/`Last-Modified` validation, and duplicate filename protection (`file (1).ext`).
+- **IDM Segment Map & Checksum Verifier:** Expandable `▾ Details` drawer per download card showing live multi-segment bars, `Byte-Range Resumable` status, and built-in **SHA-256 / MD5** verification.
+- **Global & Per-Task Speed Limiters:** Live token-bucket throttling (`Unlimited`, `512 KB/s`, `1 MB/s`, `5 MB/s`, or custom KB/s).
+- **Multi-Queue Scheduler & Post-Queue Actions:** Configure `Main Queue` and `Synchronization / Night Queue` with concurrency limits (1–5), `HH:MM` start/stop schedules, and `Exit NovaFetch` / `Sleep PC` completion actions.
+- **403 / 410 Expired Link Auto-Recovery:** Preserves `.part` progress when CDN tokens expire and adds one-click **Refresh Link** (`POST /refresh-url`) from the desktop UI or extension popup.
+- **System Tray, Clipboard Monitor & `Ctrl+F` Search:** Minimize to tray (`pystray`) with live speed tooltip while keeping `127.0.0.1:7878` running, optional clipboard URL detection, and instant search.
+- **Extension v1.1.0 Upgrades:** Fixed `webRequest` media sniffer & duplicate context menus, eliminated `innerHTML` XSS sinks, added **Page Links 🔗 Batch Link Grabber** (`POST /enqueue-batch`), cookie + referer forwarding, `> 10 MB` auto-capture toggle, and `Alt`/`Del` bypass key.
 
-### 🎬 Universal Video & Stream Sniffer
-- **YouTube, HLS & DASH Extractor:** Full support for YouTube, Vimeo, BunnyCDN, LMS portals (e.g. 100xDevs, Coursera), Twitch, and direct `.m3u8` / `.mpd` playlists.
-- **Multiple Download Types:**
-  - 📺 **Video Qualities:** 2160p (4K), 1440p (2K), 1080p (Full HD), 720p, 480p, 360p, 240p
-  - 🎵 **Audio Extraction:** High-quality 128/160kbps M4A / MP3 extraction
-  - 💬 **Subtitles:** VTT, SRT, and TTML closed captions
-  - 📦 **Direct Links:** Archives (`.zip`, `.rar`, `.7z`), executables, documents (`.pdf`), and media files
-- **Automatic Fallback:** Seamlessly shifts between the video extractor and multi-part HTTP downloader depending on server capabilities.
+---
 
-### 🧹 Pristine Downloads Folder (Zero Clutter)
-- **Hidden Staging Directory:** All intermediate chunks, `.part`, `.ytdl`, and unmerged audio/video tracks are isolated inside `%TEMP%\NovaFetch_temp`.
-- **Atomic Move on Completion:** The user's `Downloads` folder only ever receives the final, cleanly merged file.
+## 📦 Release Structure (`NovaFetch-v1.1.0-Windows-x64.zip`)
 
-### 🌐 Chrome / Edge Extension (Manifest V3)
-- **Floating Video Action Bar:** Automatically floats over active HTML5 video players (YouTube, Vimeo, LMS portals) displaying a live stream count.
-- **In-Page Stream Picker:** Interactive dropdown menu to pick your desired resolution or audio stream with one click.
-- **Categorized Popup:** Tabbed browser popup (`All`, `Video 🎬`, `Audio 🎵`, `Subtitles 💬`) for quick filtering.
-- **Right-Click Context Menus:**
-  - *Download link with NovaFetch*
-  - *Download video/audio with NovaFetch*
-  - *Download image with NovaFetch*
+The release archive contains only two items at the root—no Python installation or setup scripts required:
 
-### 🖥️ Windows 11 Dark-Mode GUI
-- **CustomTkinter UI:** Sleek modern interface with category sidebars, real-time download speeds, interactive progress bars, and ETA calculations.
-- **One-Click File Launch:**
-  - **Open:** Instant playback with default Windows media players (properly handles paths with spaces and symbols).
-  - **Folder (Reveal in Explorer):** Highlights the file directly inside Windows File Explorer.
-  - **Copy URL:** Instant clipboard copy with feedback.
-- **Persistent SQLite Storage:** Task history, statuses, and metadata saved across application restarts.
+```text
+NovaFetch-v1.1.0-Windows-x64.zip
+├── NovaFetch.exe           ← Dual-mode Desktop App + Native Messaging Host (FFmpeg bundled)
+└── novafetch-extension/    ← Chrome / Edge Manifest V3 extension folder
+```
+
+### Quick Start (End Users — No Python Required)
+1. **Extract** `NovaFetch-v1.1.0-Windows-x64.zip` to a permanent folder (e.g., `C:\Tools\NovaFetch\`).
+2. **Run `NovaFetch.exe`**:
+   - Opens the Desktop Download Manager and starts the local bridge at `127.0.0.1:7878`.
+   - Automatically writes `%APPDATA%\NovaFetch\com.novafetch.host.json` pointing to `NovaFetch.exe` and registers both Chrome and Edge under `HKCU\Software\...\NativeMessagingHosts\com.novafetch.host`.
+3. **Load the Browser Extension**:
+   - Open `chrome://extensions/` or `edge://extensions/`, enable **Developer mode**, click **Load unpacked**, and select the extracted `novafetch-extension/` folder.
+4. **Pair Your Extension ID** (first-time unpacked setup):
+   - Copy the 32-character Extension ID shown on `chrome://extensions/` / `edge://extensions/`.
+   - Click **`● Extension Bridge: 127.0.0.1:7878 [Set ID]`** in the NovaFetch top bar (or run `NovaFetch.exe --register-extension <YOUR_EXTENSION_ID>`) and paste your ID.
+
+> **How Browser Launch Works Without `"args"`:** Chrome and Edge ignore `"args"` in `com.novafetch.host.json` and execute `"path"` directly with `chrome-extension://<id>/` as `argv[1]`. `NovaFetch.exe` detects either `--native-host` or any `chrome-extension://` argument and immediately runs in headless stdio Native Messaging mode without opening a GUI window. (When running from Python source, `native_host_setup.py` automatically generates `%APPDATA%\NovaFetch\novafetch_native_host.cmd` with `--native-host`.)
 
 ---
 
 ## 🏗️ Repository Architecture
 
-```
+```text
 NovaFetch/
+├── VERSION                      ← Single version source of truth (1.1.0)
+├── NovaFetch.spec               ← PyInstaller --onefile --windowed build spec
 ├── novafetch-desktop/           ← Windows Desktop Application & Download Engine
-│   ├── main.py                  ← Desktop GUI launcher & app bootstrap
+│   ├── main.py                  ← Dual-mode entry point (GUI + --native-host stdio mode)
 │   ├── engine/
-│   │   ├── manager.py           ← Task scheduling, concurrency limiter, speed/ETA calculations
-│   │   ├── segmented_downloader.py ← Multi-threaded byte-range HTTP/HTTPS engine
+│   │   ├── __init__.py          ← Reads VERSION dynamically
+│   │   ├── native_host.py       ← GUI-free 4-byte LE stdio Native Messaging forwarder
+│   │   ├── native_host_setup.py ← %APPDATA% manifest writer & Chrome/Edge HKCU registrar
+│   │   ├── manager.py           ← Multi-queue scheduler, speed limits, expired-URL recovery
+│   │   ├── segmented_downloader.py ← Dynamic work-stealing HTTP/HTTPS engine
 │   │   ├── video_downloader.py  ← yt-dlp & FFmpeg media stream extractor
-│   │   ├── listener.py          ← Embedded 127.0.0.1:7878 HTTP bridge for extension
-│   │   ├── storage.py           ← SQLite database persistence (%APPDATA%\NovaFetch\novafetch.db)
-│   │   └── utils.py             ← MIME types, format detection, path sanitization
+│   │   ├── listener.py          ← Threaded 127.0.0.1:7878 HTTP bridge
+│   │   ├── storage.py           ← WAL-mode SQLite persistence (%APPDATA%\NovaFetch\novafetch.db)
+│   │   └── utils.py             ← RateLimiter, hashing, unique paths, sanitization
 │   └── ui/
-│       ├── app.py               ← Main CustomTkinter window & download card widgets
-│       └── add_dialog.py        ← URL inspection & manual download modal
+│       ├── __init__.py
+│       ├── app.py               ← Main window, segment drawer, checksum verifier, tray & scheduler
+│       └── add_dialog.py        ← URL inspector, quality picker, filename & queue modal
 │
 ├── novafetch-extension/         ← Chrome/Edge Browser Extension (Manifest V3)
-│   ├── manifest.json            ← Extension configuration & host permissions
-│   ├── background.js            ← Background service worker, stream sniffer & context menus
-│   ├── content.js               ← In-page video detection & floating IDM-style toolbar
-│   ├── popup.html / popup.js    ← Filterable stream popup & manual enqueue UI
+│   ├── manifest.json            ← Extension configuration (v1.1.0)
+│   ├── background.js            ← Stream sniffer, context menus, batch & refresh dispatcher
+│   ├── content.js               ← In-page floating toolbar, page link scanner & Alt/Del bypass
+│   ├── popup.html / popup.js    ← Stream filter tabs, Page Links batch grabber & >10 MB toggle
 │   └── icons/                   ← Brand icons (16px, 48px, 128px)
 │
-├── novafetch-host/              ← Chrome Native Messaging Bridge (Python)
-│   ├── host.py                  ← Reads 4-byte LE length-prefixed stdio, forwards to desktop
-│   ├── install.py               ← Auto-registers HKCU registry keys for Chrome & Edge
-│   └── test_host.py             ← Protocol validation test suite
-│
+├── novafetch-host/              ← Legacy standalone host reference & wire-format test suite
 ├── scripts/
-│   └── package_release.py       ← Release packager (Desktop ZIP + Extension ZIP + SHA256)
+│   └── package_release.py       ← Builds single-file NovaFetch.exe & release ZIP + SHA256SUMS.txt
 ├── tests/
-│   └── test_desktop_engine.py   ← Automated engine integration tests
-├── requirements.txt             ← Python dependencies
-├── run_desktop.bat              ← 1-click launcher for Windows
+│   ├── test_desktop_engine.py   ← Engine, work-stealing, migration & bridge integration tests
+│   └── test_native_and_packaging.py ← Native framing, --native-host, setup & release ZIP tests
+├── requirements.txt             ← Python dependencies (for development / building)
+├── run_desktop.bat              ← Dev 1-click launcher from source
 └── LICENSE                      ← MIT License
 ```
 
 ---
 
-## ⚡ Quick Start & Installation
+## 🛠️ Building from Source
 
-### 1. Requirements
-- **OS:** Windows 10 or 11 (64-bit)
-- **Python:** 3.10 or higher
-- **FFmpeg:** Optional but recommended for video remuxing (auto-detected if in `PATH` or via `imageio-ffmpeg`)
-
-### 2. Install Dependencies
 ```powershell
-pip install -r requirements.txt
-```
+# 1. Install dependencies (including pyinstaller)
+pip install -r requirements.txt pyinstaller
 
-### 3. Launch NovaFetch Desktop
-Double-click `run_desktop.bat` or run:
-```powershell
+# 2. Run from source
 python novafetch-desktop/main.py
-```
-*The status indicator at the top will illuminate: `● Extension Bridge: 127.0.0.1:7878`.*
 
-### 4. Install the Chrome / Edge Extension
-1. Open your browser and navigate to `chrome://extensions/` (or `edge://extensions/`).
-2. Toggle **Developer mode** in the top-right corner.
-3. Click **Load unpacked** and select the `novafetch-extension/` directory.
-4. Copy the newly generated **Extension ID** (e.g. `domjcojclakifehfaeloecpdiedpgnpn`).
-
-### 5. Register the Native Messaging Host
-In PowerShell, run:
-```powershell
-cd novafetch-host
-python install.py --extension-id <YOUR_EXTENSION_ID>
-```
-*This registers the `com.novafetch.host` key into `HKCU\Software\Google\Chrome\NativeMessagingHosts` and Edge registry.*
-
----
-
-## 📦 Building Releases for GitHub
-
-NovaFetch comes with an automated release packager that generates distribution-ready archives and cryptographic hashes:
-
-```powershell
+# 3. Build single-file NovaFetch.exe + clean release ZIP + SHA256SUMS.txt
 python scripts/package_release.py
 ```
-
-This generates artifacts in `dist/`:
-- `NovaFetch-Desktop-v1.0.0.zip`: Standalone desktop application with `NovaFetch.bat` launcher.
-- `NovaFetch-Extension-v1.0.0.zip`: Production Chrome Extension ZIP ready for GitHub Releases or Chrome Web Store.
-- `SHA256SUMS.txt`: Cryptographic checksums for release integrity.
 
 ---
 
 ## 🧪 Running Automated Tests
 
-Run the full integration test suites to verify storage, multi-connection downloads, and bridge communication:
-
 ```powershell
-# Desktop Engine & Storage Tests
-python tests/test_desktop_engine.py
+# Desktop Engine, Work-Stealing, Migration & Bridge API Tests
+python tests/test_desktop_engine.py -v
 
-# Chrome Native Messaging Wire-Format Tests
+# Dual-Mode Native Host, Manifest Setup & Release ZIP Packaging Tests
+python tests/test_native_and_packaging.py -v
+
+# Legacy Host Wire-Format Tests
 python novafetch-host/test_host.py
+
+# Extension JavaScript Syntax Verification
+node --check novafetch-extension/background.js
+node --check novafetch-extension/content.js
+node --check novafetch-extension/popup.js
 ```
 
 ---

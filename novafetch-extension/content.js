@@ -526,18 +526,37 @@ function renderPanel(container) {
     container.appendChild(panel);
   }
 
-  let html = `
-    <div class="nf-panel-header">
-      <div class="nf-panel-title">⚡ NovaFetch Streams (${detectedMedia.length})</div>
-      <button class="nf-panel-close" id="nf-panel-close-btn">✕</button>
-    </div>
-    <div class="nf-media-list">
-  `;
+  panel.textContent = "";
+
+  const headerEl = document.createElement("div");
+  headerEl.className = "nf-panel-header";
+
+  const titleEl = document.createElement("div");
+  titleEl.className = "nf-panel-title";
+  titleEl.textContent = `⚡ NovaFetch Streams (${detectedMedia.length})`;
+
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "nf-panel-close";
+  closeBtn.id = "nf-panel-close-btn";
+  closeBtn.textContent = "✕";
+  closeBtn.addEventListener("click", closePanel);
+
+  headerEl.appendChild(titleEl);
+  headerEl.appendChild(closeBtn);
+  panel.appendChild(headerEl);
+
+  const listEl = document.createElement("div");
+  listEl.className = "nf-media-list";
 
   if (detectedMedia.length === 0) {
-    html += `<div style="padding:15px; text-align:center; color:#94a3b8;">Playing video... detecting media streams.</div>`;
+    const emptyEl = document.createElement("div");
+    emptyEl.style.padding = "15px";
+    emptyEl.style.textAlign = "center";
+    emptyEl.style.color = "#94a3b8";
+    emptyEl.textContent = "Playing video... detecting media streams.";
+    listEl.appendChild(emptyEl);
   } else {
-    detectedMedia.forEach((m, idx) => {
+    detectedMedia.forEach((m) => {
       const isSub = m.type === "subtitle" || m.format === "vtt";
       const isAud = m.type === "audio" || m.format === "m4a" || m.format === "mp3" || m.format === "opus";
       let icon = "🎬";
@@ -549,64 +568,72 @@ function renderPanel(container) {
         icon = "🎵";
         badgeClass = "nf-item-badge audio";
       }
-      const badgeText = m.quality || m.format.toUpperCase();
+      const badgeText = m.quality || (m.format ? String(m.format).toUpperCase() : "MEDIA");
 
-      html += `
-        <div class="nf-media-item">
-          <div class="nf-item-info">
-            <div class="nf-item-label">
-              <span>${icon}</span>
-              <span>${m.label}</span>
-              <span class="${badgeClass}">${badgeText}</span>
-            </div>
-            <div class="nf-item-sub" title="${m.suggestedFilename || m.url}">${m.suggestedFilename || m.url}</div>
-          </div>
-          <button class="nf-dl-btn" data-idx="${idx}">
-            ⬇ Download
-          </button>
-        </div>
-      `;
-    });
-  }
+      const row = document.createElement("div");
+      row.className = "nf-media-item";
 
-  html += `</div>`;
-  panel.innerHTML = html;
+      const info = document.createElement("div");
+      info.className = "nf-item-info";
 
-  const closeBtn = document.getElementById("nf-panel-close-btn");
-  if (closeBtn) {
-    closeBtn.addEventListener("click", closePanel);
-  }
+      const lblRow = document.createElement("div");
+      lblRow.className = "nf-item-label";
 
-  panel.querySelectorAll(".nf-dl-btn").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const idx = parseInt(btn.getAttribute("data-idx"), 10);
-      const m = detectedMedia[idx];
-      if (!m) return;
+      const iconSpan = document.createElement("span");
+      iconSpan.textContent = icon;
+      const textSpan = document.createElement("span");
+      textSpan.textContent = m.label || "Media Stream";
+      const badgeSpan = document.createElement("span");
+      badgeSpan.className = badgeClass;
+      badgeSpan.textContent = badgeText;
 
-      btn.textContent = "Sending…";
-      btn.disabled = true;
+      lblRow.appendChild(iconSpan);
+      lblRow.appendChild(textSpan);
+      lblRow.appendChild(badgeSpan);
 
-      chrome.runtime.sendMessage(
-        {
-          action: "download_media_item",
-          url: m.url,
-          formatId: m.itag || "",
-          referrer: m.referrer || location.href,
-          filename: m.suggestedFilename,
-        },
-        (resp) => {
-          if (resp?.ok) {
-            btn.textContent = "✓ Queued";
-            btn.classList.add("nf-done");
-          } else {
-            btn.textContent = "Failed";
-            btn.disabled = false;
+      const subRow = document.createElement("div");
+      subRow.className = "nf-item-sub";
+      subRow.title = m.suggestedFilename || m.url || "";
+      subRow.textContent = m.suggestedFilename || m.url || "";
+
+      info.appendChild(lblRow);
+      info.appendChild(subRow);
+
+      const btn = document.createElement("button");
+      btn.className = "nf-dl-btn";
+      btn.textContent = "⬇ Download";
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        btn.textContent = "Sending…";
+        btn.disabled = true;
+
+        chrome.runtime.sendMessage(
+          {
+            action: "download_media_item",
+            url: m.url,
+            formatId: m.itag || "",
+            referrer: m.referrer || location.href,
+            filename: m.suggestedFilename,
+          },
+          (resp) => {
+            if (resp?.ok) {
+              btn.textContent = "✓ Queued";
+              btn.classList.add("nf-done");
+            } else {
+              btn.textContent = "Failed";
+              btn.disabled = false;
+            }
           }
-        }
-      );
+        );
+      });
+
+      row.appendChild(info);
+      row.appendChild(btn);
+      listEl.appendChild(row);
     });
-  });
+  }
+
+  panel.appendChild(listEl);
 }
 
 function togglePanel() {
@@ -662,11 +689,85 @@ function checkYouTubeStreams() {
   }
 }
 
+const GRABBABLE_EXTS = new Set([
+  "zip","gz","tar","bz2","7z","rar","xz","zst",
+  "exe","msi","dmg","pkg","deb","rpm","apk",
+  "mp4","mkv","avi","mov","wmv","flv","webm","m4v","ts","m3u8","mpd",
+  "mp3","flac","aac","ogg","wav","m4a",
+  "pdf","doc","docx","xls","xlsx","ppt","pptx","epub","csv",
+  "iso","img","bin","png","jpg","jpeg","webp"
+]);
+
+function collectPageLinks() {
+  const seen = new Set();
+  const links = [];
+
+  function pushLink(rawUrl, text, tagHint) {
+    if (!rawUrl) return;
+    let absUrl = "";
+    try {
+      absUrl = new URL(rawUrl, location.href).href;
+    } catch {
+      return;
+    }
+    if (!absUrl.startsWith("http://") && !absUrl.startsWith("https://")) return;
+    if (seen.has(absUrl)) return;
+    seen.add(absUrl);
+
+    let ext = "";
+    let filename = "";
+    try {
+      const p = new URL(absUrl).pathname;
+      filename = decodeURIComponent(p.split("/").filter(Boolean).pop() || "");
+      const dot = filename.lastIndexOf(".");
+      ext = dot !== -1 ? filename.slice(dot + 1).toLowerCase() : "";
+    } catch {}
+
+    links.push({
+      url: absUrl,
+      label: (text || filename || absUrl).trim().slice(0, 80),
+      filename,
+      ext,
+      tag: tagHint,
+      referrer: location.href,
+      isDownloadable: GRABBABLE_EXTS.has(ext) || tagHint === "video" || tagHint === "audio",
+    });
+  }
+
+  document.querySelectorAll("a[href]").forEach((a) => pushLink(a.getAttribute("href"), a.textContent, "link"));
+  document.querySelectorAll("video[src], video source[src]").forEach((v) => pushLink(v.getAttribute("src"), v.title || "Video", "video"));
+  document.querySelectorAll("audio[src], audio source[src]").forEach((a) => pushLink(a.getAttribute("src"), a.title || "Audio", "audio"));
+
+  return links;
+}
+
+// Track Alt/Delete hold to let user bypass passive download capture
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Alt" || e.key === "Delete") {
+    chrome.runtime.sendMessage({ action: "set_bypass_key", active: true }).catch(() => {});
+  }
+}, true);
+
+window.addEventListener("keyup", (e) => {
+  if (e.key === "Alt" || e.key === "Delete") {
+    chrome.runtime.sendMessage({ action: "set_bypass_key", active: false }).catch(() => {});
+  }
+}, true);
+
+window.addEventListener("blur", () => {
+  chrome.runtime.sendMessage({ action: "set_bypass_key", active: false }).catch(() => {});
+});
+
 // ── Listen for Detected Media & Page Title Requests ───────────────────────────
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.action === "get_page_title") {
     const t = extractBestPageTitle();
     sendResponse({ ok: true, title: t });
+    return false;
+  }
+
+  if (msg.action === "scan_page_links") {
+    sendResponse({ ok: true, links: collectPageLinks() });
     return false;
   }
 

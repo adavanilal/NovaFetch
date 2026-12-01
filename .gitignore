@@ -18,10 +18,16 @@ ENV/
 
 # Database and logs
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
 *.log
 novafetch-host/host.log
+
+# Machine-specific generated native host files
+novafetch-host/host_wrapper.bat
+novafetch-host/com.novafetch.host.json
 
 # Temporary and download files
 *.tmp

@@ -1,29 +1,39 @@
 #!/usr/bin/env python3
 """
-NovaFetch Release Packager
-==========================
-Automates creation of release artifacts for GitHub:
-1. novafetch-extension-v1.0.0.zip (Chrome/Edge Extension ready for Web Store or Developer Mode)
-2. NovaFetch-Desktop-v1.0.0.zip (Standalone Desktop App bundle with launcher)
-3. SHA256SUMS.txt (Cryptographic integrity checksums)
+NovaFetch Single-Executable Release Packager
+============================================
+Builds standalone single-file `NovaFetch.exe` via PyInstaller (`NovaFetch.spec`)
+and packages `dist/NovaFetch-v<VERSION>-Windows-x64.zip` containing ONLY:
+  - `NovaFetch.exe`
+  - `novafetch-extension/`
+alongside `dist/SHA256SUMS.txt`.
 """
 
 import os
 import sys
+import stat
 import shutil
+import tempfile
 import zipfile
 import hashlib
+import argparse
+import subprocess
 from pathlib import Path
 
-# Configure utf-8 stdout for Windows consoles
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
-VERSION = "1.0.0"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DIST_DIR = REPO_ROOT / "dist"
+VERSION = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+PYI_STAGE = Path(tempfile.gettempdir()) / "NovaFetch_pyinstaller"
+
+EXCLUDED_EXT_DIRS = {".git", "__pycache__", "tests", "node_modules"}
+EXCLUDED_EXT_FILES = {".DS_Store", "Thumbs.db"}
+EXCLUDED_EXT_SUFFIXES = {".pyc", ".pyo", ".pem", ".crx"}
+
 
 def sha256_file(filepath: Path) -> str:
     h = hashlib.sha256()
@@ -32,151 +42,147 @@ def sha256_file(filepath: Path) -> str:
             h.update(chunk)
     return h.hexdigest()
 
-def package_extension():
-    ext_src = REPO_ROOT / "novafetch-extension"
-    out_zip = DIST_DIR / f"NovaFetch-Extension-v{VERSION}.zip"
-    print(f"📦 Packaging Chrome Extension -> {out_zip.name}...")
 
-    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
-        for root, dirs, files in os.walk(ext_src):
-            for file in files:
-                full_path = Path(root) / file
-                arc_name = full_path.relative_to(ext_src)
-                z.write(full_path, arc_name)
-
-    print(f"   ✓ Extension packaged: {out_zip.stat().st_size:,} bytes")
-    return out_zip
-
-def remove_tree(path: Path):
-    import stat
+def remove_tree(path: Path) -> None:
     def on_exc(func, p, exc_info):
         try:
             os.chmod(p, stat.S_IWRITE)
             func(p)
         except Exception:
             pass
+
     if path.exists():
         if sys.version_info >= (3, 12):
             shutil.rmtree(path, onexc=on_exc)
         else:
             shutil.rmtree(path, onerror=on_exc)
 
-def package_desktop():
-    out_dir = DIST_DIR / f"NovaFetch-Desktop-v{VERSION}"
-    out_zip = DIST_DIR / f"NovaFetch-Desktop-v{VERSION}.zip"
-    print(f"📦 Packaging Desktop App -> {out_zip.name}...")
 
-    remove_tree(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+def build_single_exe() -> Path:
+    spec_path = REPO_ROOT / "NovaFetch.spec"
+    if not spec_path.exists():
+        raise FileNotFoundError(f"Spec file not found: {spec_path}")
 
-    # 1. Copy desktop source
-    shutil.copytree(
-        REPO_ROOT / "novafetch-desktop",
-        out_dir / "novafetch-desktop",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc")
+    work_dir = PYI_STAGE / "build"
+    dist_dir = PYI_STAGE / "dist"
+    remove_tree(work_dir)
+    remove_tree(dist_dir)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    dist_dir.mkdir(parents=True, exist_ok=True)
+
+    print("🔨 Building single-file NovaFetch.exe via PyInstaller...")
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "PyInstaller",
+            "--noconfirm",
+            "--clean",
+            "--workpath",
+            str(work_dir),
+            "--distpath",
+            str(dist_dir),
+            str(spec_path),
+        ],
+        cwd=str(REPO_ROOT),
+        check=True,
     )
 
-    # 2. Copy host bridge
-    shutil.copytree(
-        REPO_ROOT / "novafetch-host",
-        out_dir / "novafetch-host",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "host.log")
-    )
+    exe_path = dist_dir / "NovaFetch.exe"
+    if not exe_path.is_file():
+        raise FileNotFoundError(f"Expected single-file executable not found at {exe_path}")
+    print(f"   ✓ Built NovaFetch.exe: {exe_path.stat().st_size:,} bytes")
+    return exe_path
 
-    # 3. Copy metadata
-    shutil.copy2(REPO_ROOT / "requirements.txt", out_dir / "requirements.txt")
-    shutil.copy2(REPO_ROOT / "LICENSE", out_dir / "LICENSE")
-    shutil.copy2(REPO_ROOT / "README.md", out_dir / "README.md")
 
-    # 4. Create convenient launchers
-    launcher_bat = out_dir / "NovaFetch.bat"
-    launcher_bat.write_text(
-        "@echo off\r\n"
-        "title NovaFetch - Advanced Download Manager\r\n"
-        "cd /d \"%~dp0\"\r\n"
-        "python novafetch-desktop\\main.py\r\n"
-        "if %ERRORLEVEL% NEQ 0 (\r\n"
-        "    echo.\r\n"
-        "    echo [!] NovaFetch exited with error. Make sure dependencies are installed:\r\n"
-        "    echo     pip install -r requirements.txt\r\n"
-        "    pause\r\n"
-        ")\r\n",
-        encoding="utf-8"
-    )
+def package_release_zip(
+    exe_path: Path,
+    out_zip: Path | None = None,
+    extension_dir: Path | None = None,
+) -> Path:
+    """
+    Create release ZIP containing ONLY:
+      - NovaFetch.exe
+      - novafetch-extension/
+    """
+    ext_src = extension_dir or (REPO_ROOT / "novafetch-extension")
+    if not exe_path.is_file():
+        raise FileNotFoundError(f"Executable missing: {exe_path}")
+    if not ext_src.is_dir():
+        raise FileNotFoundError(f"Extension directory missing: {ext_src}")
 
-    install_bridge_bat = out_dir / "Install_Browser_Bridge.bat"
-    install_bridge_bat.write_text(
-        "@echo off\r\n"
-        "title NovaFetch - Browser Bridge Installer\r\n"
-        "cd /d \"%~dp0novafetch-host\"\r\n"
-        "python install.py\r\n"
-        "pause\r\n",
-        encoding="utf-8"
-    )
+    target_zip = out_zip or (DIST_DIR / f"NovaFetch-v{VERSION}-Windows-x64.zip")
+    target_zip.parent.mkdir(parents=True, exist_ok=True)
 
-    # 5. Create zip archive
-    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
-        for root, dirs, files in os.walk(out_dir):
-            for file in files:
-                full_path = Path(root) / file
-                arc_name = full_path.relative_to(DIST_DIR)
-                z.write(full_path, arc_name)
+    print(f"📦 Packaging Release Archive -> {target_zip.name}...")
+    with zipfile.ZipFile(target_zip, "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(exe_path, "NovaFetch.exe")
 
-    print(f"   ✓ Desktop bundle packaged: {out_zip.stat().st_size:,} bytes")
-    return out_zip
+        for root, dirs, files in os.walk(ext_src):
+            dirs[:] = [d for d in dirs if d not in EXCLUDED_EXT_DIRS]
+            for fname in files:
+                if fname in EXCLUDED_EXT_FILES or fname.startswith("test_"):
+                    continue
+                full_path = Path(root) / fname
+                if full_path.suffix.lower() in EXCLUDED_EXT_SUFFIXES:
+                    continue
+                if not full_path.is_file():
+                    continue
+                rel = full_path.relative_to(ext_src)
+                arc_name = Path("novafetch-extension") / rel
+                z.write(full_path, arc_name.as_posix())
 
-def package_standalone_exe():
-    exe_dir = DIST_DIR / "NovaFetch"
-    if not (exe_dir / "NovaFetch.exe").exists():
-        return None
+    print(f"   ✓ Release archive packaged: {target_zip.stat().st_size:,} bytes")
+    return target_zip
 
-    out_zip = DIST_DIR / f"NovaFetch-v{VERSION}-Windows-x64.zip"
-    print(f"📦 Packaging Standalone Windows Exe -> {out_zip.name}...")
 
-    host_target = exe_dir / "novafetch-host"
-    if not host_target.exists():
-        shutil.copytree(
-            REPO_ROOT / "novafetch-host",
-            host_target,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "host.log")
-        )
-
-    install_bridge_bat = exe_dir / "Install_Browser_Bridge.bat"
-    install_bridge_bat.write_text(
-        "@echo off\r\n"
-        "title NovaFetch - Browser Bridge Installer\r\n"
-        "cd /d \"%~dp0novafetch-host\"\r\n"
-        "python install.py\r\n"
-        "pause\r\n",
-        encoding="utf-8"
-    )
-
-    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
-        for root, dirs, files in os.walk(exe_dir):
-            for file in files:
-                full_path = Path(root) / file
-                arc_name = full_path.relative_to(DIST_DIR)
-                z.write(full_path, arc_name)
-
-    print(f"   ✓ Standalone Exe release packaged: {out_zip.stat().st_size:,} bytes")
-    return out_zip
-
-def main():
-    DIST_DIR.mkdir(parents=True, exist_ok=True)
-    ext_zip = package_extension()
-    app_zip = package_desktop()
-    exe_zip = package_standalone_exe()
-
-    # Generate Checksums
-    checksums_file = DIST_DIR / "SHA256SUMS.txt"
-    zips = [ext_zip, app_zip]
-    if exe_zip:
-        zips.append(exe_zip)
-
-    lines = [f"{sha256_file(z)}  {z.name}" for z in zips]
+def write_checksums(archives: list[Path], out_dir: Path | None = None) -> Path:
+    dest_dir = out_dir or DIST_DIR
+    checksums_file = dest_dir / "SHA256SUMS.txt"
+    lines = [f"{sha256_file(z)}  {z.name}" for z in archives]
     checksums_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"🔒 SHA256 Checksums written to {checksums_file.name}")
-    print("\n✅ All release artifacts built successfully in dist/:\n" + "\n".join(f"   • {l}" for l in lines))
+    return checksums_file
+
+
+def clean_dist_dir() -> None:
+    if DIST_DIR.exists():
+        for entry in DIST_DIR.iterdir():
+            if entry.is_dir():
+                remove_tree(entry)
+            else:
+                try:
+                    entry.unlink()
+                except Exception:
+                    pass
+    DIST_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=f"NovaFetch v{VERSION} Single-Exe Release Packager")
+    parser.add_argument(
+        "--skip-build",
+        action="store_true",
+        help="Reuse already-built NovaFetch.exe from staging without invoking PyInstaller",
+    )
+    args = parser.parse_args()
+
+    clean_dist_dir()
+    staged_exe = PYI_STAGE / "dist" / "NovaFetch.exe"
+    exe_path = staged_exe if (args.skip_build and staged_exe.is_file()) else build_single_exe()
+
+    release_zip = package_release_zip(exe_path)
+    write_checksums([release_zip])
+
+    # Clean up temporary repo-local build/ dir if any
+    remove_tree(REPO_ROOT / "build")
+
+    print(
+        f"\n✅ NovaFetch v{VERSION} release ready in dist/:\n"
+        f"   • {release_zip.name} ({release_zip.stat().st_size:,} bytes)\n"
+        f"   • SHA256SUMS.txt"
+    )
+
 
 if __name__ == "__main__":
     main()

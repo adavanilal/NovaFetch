@@ -1,16 +1,15 @@
 """
 NovaFetch Add Download Dialog
 ==============================
-Modal for inspecting URLs, detecting video streams vs direct files,
-choosing destination paths and formats, and enqueuing jobs.
+Modal for inspecting URLs, selecting video quality/format, customizing
+filename, destination folder, queue, and parallel connection count.
 """
 
 import os
 import threading
-import tkinter as tk
 from tkinter import filedialog
 import customtkinter as ctk
-from typing import Optional, Callable, Dict, Any
+from typing import Optional, Callable, Dict, Any, List
 
 try:
     from engine.utils import is_video_url, get_default_downloads_folder, sanitize_filename
@@ -19,68 +18,73 @@ except ImportError:
     from ..engine.utils import is_video_url, get_default_downloads_folder, sanitize_filename
     from ..engine.video_downloader import probe_video_info
 
+
 class AddDownloadDialog(ctk.CTkToplevel):
     def __init__(
         self,
         parent,
         on_add: Callable[[Dict[str, Any]], None],
         initial_url: str = "",
+        queue_names: Optional[List[str]] = None,
     ):
         super().__init__(parent)
         self.on_add = on_add
+        self.queue_names = queue_names or ["Main Queue", "Synchronization / Night Queue"]
+        self._closed = False
+
         self.title("Add Download — NovaFetch")
-        self.geometry("620x460")
+        self.geometry("650x570")
         self.resizable(False, False)
 
-        # Force top-level focus
         self.attributes("-topmost", True)
-        self.after(100, lambda: self.attributes("-topmost", False))
+        self.after(100, lambda: not self._closed and self.attributes("-topmost", False))
         self.grab_set()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
 
         self.save_folder = get_default_downloads_folder()
         self.video_info: Optional[Dict[str, Any]] = None
+        self._format_map: Dict[str, str] = {"Best Available (Auto)": ""}
 
         self._build_ui(initial_url)
+
+    def _on_close(self) -> None:
+        self._closed = True
+        self.destroy()
 
     def _build_ui(self, initial_url: str) -> None:
         self.configure(fg_color="#131722")
 
-        # Header
-        header = ctk.CTkFrame(self, fg_color="#1E2333", corner_radius=0, height=60)
+        header = ctk.CTkFrame(self, fg_color="#1E2333", corner_radius=0, height=58)
         header.pack(fill="x", side="top")
         header.pack_propagate(False)
 
-        title_lbl = ctk.CTkLabel(
+        ctk.CTkLabel(
             header,
             text="Add New Download",
             font=ctk.CTkFont(family="Segoe UI", size=17, weight="bold"),
             text_color="#FFFFFF",
-        )
-        title_lbl.pack(side="left", padx=20, pady=15)
+        ).pack(side="left", padx=20, pady=15)
 
-        subtitle_lbl = ctk.CTkLabel(
+        ctk.CTkLabel(
             header,
-            text="HTTP/HTTPS & Direct Video Downloader",
+            text="HTTP/HTTPS & Universal Stream Extractor",
             font=ctk.CTkFont(family="Segoe UI", size=12),
             text_color="#94A3B8",
-        )
-        subtitle_lbl.pack(side="left", padx=5, pady=15)
+        ).pack(side="left", padx=5, pady=15)
 
-        # Body container
         body = ctk.CTkFrame(self, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=25, pady=20)
+        body.pack(fill="both", expand=True, padx=24, pady=16)
 
         # 1. URL Entry
-        url_lbl = ctk.CTkLabel(body, text="Download URL:", font=ctk.CTkFont(size=12, weight="bold"), text_color="#E2E8F0")
-        url_lbl.pack(anchor="w", pady=(0, 4))
+        ctk.CTkLabel(body, text="Download URL:", font=ctk.CTkFont(size=12, weight="bold"), text_color="#E2E8F0").pack(anchor="w", pady=(0, 4))
 
         url_row = ctk.CTkFrame(body, fg_color="transparent")
-        url_row.pack(fill="x", pady=(0, 12))
+        url_row.pack(fill="x", pady=(0, 10))
 
         self.url_entry = ctk.CTkEntry(
             url_row,
-            placeholder_text="Paste direct link or video URL (YouTube, Vimeo, MP4, etc.)...",
-            height=38,
+            placeholder_text="Paste http:// or https:// link (YouTube, HLS, ZIP, ISO, MP4...)",
+            height=36,
             fg_color="#1E2333",
             border_color="#334155",
             text_color="#F8FAFC",
@@ -88,7 +92,6 @@ class AddDownloadDialog(ctk.CTkToplevel):
         )
         self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
-        # Check clipboard if empty
         if not initial_url:
             try:
                 clip = self.clipboard_get().strip()
@@ -103,8 +106,8 @@ class AddDownloadDialog(ctk.CTkToplevel):
         self.probe_btn = ctk.CTkButton(
             url_row,
             text="Inspect",
-            width=80,
-            height=38,
+            width=85,
+            height=36,
             fg_color="#4F46E5",
             hover_color="#4338CA",
             font=ctk.CTkFont(size=12, weight="bold"),
@@ -112,24 +115,60 @@ class AddDownloadDialog(ctk.CTkToplevel):
         )
         self.probe_btn.pack(side="right")
 
-        # 2. Type Badge & Info
-        self.info_box = ctk.CTkFrame(body, fg_color="#1E2333", corner_radius=8, height=80)
-        self.info_box.pack(fill="x", pady=(0, 14))
+        # 2. Info Box
+        self.info_box = ctk.CTkFrame(body, fg_color="#1E2333", corner_radius=8, height=68)
+        self.info_box.pack(fill="x", pady=(0, 12))
         self.info_box.pack_propagate(False)
 
         self.info_lbl = ctk.CTkLabel(
             self.info_box,
-            text="Ready. Click 'Inspect' or 'Start Download' directly.",
+            text="Ready. Click 'Inspect' to probe streams or 'Start Download' directly.",
             font=ctk.CTkFont(size=12),
             text_color="#94A3B8",
-            wraplength=540,
+            wraplength=570,
             justify="left",
         )
-        self.info_lbl.pack(anchor="w", padx=15, pady=12)
+        self.info_lbl.pack(anchor="w", padx=14, pady=10)
 
-        # 3. Filename & Save Folder
-        folder_lbl = ctk.CTkLabel(body, text="Save To:", font=ctk.CTkFont(size=12, weight="bold"), text_color="#E2E8F0")
-        folder_lbl.pack(anchor="w", pady=(0, 4))
+        # 3. Editable Filename & Quality/Format Picker
+        meta_row = ctk.CTkFrame(body, fg_color="transparent")
+        meta_row.pack(fill="x", pady=(0, 12))
+
+        fname_col = ctk.CTkFrame(meta_row, fg_color="transparent")
+        fname_col.pack(side="left", fill="x", expand=True, padx=(0, 10))
+
+        ctk.CTkLabel(fname_col, text="Save Filename:", font=ctk.CTkFont(size=12, weight="bold"), text_color="#E2E8F0").pack(anchor="w", pady=(0, 4))
+        self.filename_entry = ctk.CTkEntry(
+            fname_col,
+            placeholder_text="Auto-detected from URL/headers",
+            height=34,
+            fg_color="#1E2333",
+            border_color="#334155",
+            text_color="#F8FAFC",
+            font=ctk.CTkFont(size=12),
+        )
+        self.filename_entry.pack(fill="x")
+
+        fmt_col = ctk.CTkFrame(meta_row, fg_color="transparent", width=210)
+        fmt_col.pack(side="right")
+        fmt_col.pack_propagate(False)
+
+        ctk.CTkLabel(fmt_col, text="Quality / Format:", font=ctk.CTkFont(size=12, weight="bold"), text_color="#E2E8F0").pack(anchor="w", pady=(0, 4))
+        self.format_menu = ctk.CTkOptionMenu(
+            fmt_col,
+            values=["Best Available (Auto)"],
+            height=34,
+            fg_color="#1E2333",
+            button_color="#334155",
+            button_hover_color="#475569",
+            text_color="#F8FAFC",
+            font=ctk.CTkFont(size=12),
+        )
+        self.format_menu.set("Best Available (Auto)")
+        self.format_menu.pack(fill="x")
+
+        # 4. Save Folder
+        ctk.CTkLabel(body, text="Save To:", font=ctk.CTkFont(size=12, weight="bold"), text_color="#E2E8F0").pack(anchor="w", pady=(0, 4))
 
         folder_row = ctk.CTkFrame(body, fg_color="transparent")
         folder_row.pack(fill="x", pady=(0, 14))
@@ -145,23 +184,21 @@ class AddDownloadDialog(ctk.CTkToplevel):
         self.folder_entry.insert(0, self.save_folder)
         self.folder_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
-        browse_btn = ctk.CTkButton(
+        ctk.CTkButton(
             folder_row,
             text="Browse...",
-            width=80,
+            width=85,
             height=34,
             fg_color="#334155",
             hover_color="#475569",
             command=self._on_browse_click,
-        )
-        browse_btn.pack(side="right")
+        ).pack(side="right")
 
-        # 4. Connection / Segment selector
+        # 5. Connections + Queue selector
         opts_row = ctk.CTkFrame(body, fg_color="transparent")
-        opts_row.pack(fill="x", pady=(0, 15))
+        opts_row.pack(fill="x", pady=(0, 8))
 
-        conn_lbl = ctk.CTkLabel(opts_row, text="Parallel Connections:", font=ctk.CTkFont(size=12), text_color="#94A3B8")
-        conn_lbl.pack(side="left", padx=(0, 10))
+        ctk.CTkLabel(opts_row, text="Connections:", font=ctk.CTkFont(size=12), text_color="#94A3B8").pack(side="left", padx=(0, 8))
 
         self.conn_slider = ctk.CTkSegmentedButton(
             opts_row,
@@ -174,14 +211,28 @@ class AddDownloadDialog(ctk.CTkToplevel):
             text_color="#F8FAFC",
         )
         self.conn_slider.set("4")
-        self.conn_slider.pack(side="left")
+        self.conn_slider.pack(side="left", padx=(0, 18))
 
-        # Bottom Action Buttons
-        actions_row = ctk.CTkFrame(self, fg_color="#1E2333", corner_radius=0, height=65)
+        ctk.CTkLabel(opts_row, text="Queue:", font=ctk.CTkFont(size=12), text_color="#94A3B8").pack(side="left", padx=(0, 8))
+        self.queue_menu = ctk.CTkOptionMenu(
+            opts_row,
+            values=self.queue_names,
+            height=28,
+            fg_color="#1E2333",
+            button_color="#334155",
+            button_hover_color="#475569",
+            text_color="#F8FAFC",
+            font=ctk.CTkFont(size=11),
+        )
+        self.queue_menu.set(self.queue_names[0])
+        self.queue_menu.pack(side="left", fill="x", expand=True)
+
+        # Bottom Actions
+        actions_row = ctk.CTkFrame(self, fg_color="#1E2333", corner_radius=0, height=62)
         actions_row.pack(fill="x", side="bottom")
         actions_row.pack_propagate(False)
 
-        cancel_btn = ctk.CTkButton(
+        ctk.CTkButton(
             actions_row,
             text="Cancel",
             width=90,
@@ -191,34 +242,40 @@ class AddDownloadDialog(ctk.CTkToplevel):
             border_color="#475569",
             text_color="#E2E8F0",
             hover_color="#334155",
-            command=self.destroy,
-        )
-        cancel_btn.pack(side="right", padx=(10, 20), pady=14)
+            command=self._on_close,
+        ).pack(side="right", padx=(10, 20), pady=13)
 
-        start_btn = ctk.CTkButton(
+        ctk.CTkButton(
             actions_row,
             text="Start Download",
-            width=140,
+            width=145,
             height=36,
             fg_color="#059669",
             hover_color="#047857",
             font=ctk.CTkFont(size=12, weight="bold"),
             command=self._on_start_click,
-        )
-        start_btn.pack(side="right", pady=14)
+        ).pack(side="right", pady=13)
 
         if initial_url:
             self._check_url_type(initial_url)
+            self._prefill_filename(initial_url)
+
+    def _prefill_filename(self, url: str) -> None:
+        if not is_video_url(url):
+            suggested = os.path.basename(url.split("?")[0])
+            if suggested and "." in suggested:
+                self.filename_entry.delete(0, "end")
+                self.filename_entry.insert(0, sanitize_filename(suggested))
 
     def _check_url_type(self, url: str) -> None:
         if is_video_url(url):
             self.info_lbl.configure(
-                text="🎬 Video Platform detected. NovaFetch will extract and download the best quality video stream directly.",
+                text="🎬 Video Platform/Stream detected. Click 'Inspect' to pick a quality or start directly.",
                 text_color="#38BDF8",
             )
         else:
             self.info_lbl.configure(
-                text="📁 Direct HTTP/HTTPS file. NovaFetch will accelerate download with multi-connection segmented range requests.",
+                text="📁 Direct HTTP/HTTPS file. NovaFetch will accelerate download with dynamic work-stealing segments.",
                 text_color="#34D399",
             )
 
@@ -231,48 +288,95 @@ class AddDownloadDialog(ctk.CTkToplevel):
 
     def _on_probe_click(self) -> None:
         url = self.url_entry.get().strip()
-        if not url:
+        if not url.startswith(("http://", "https://")):
+            self.info_lbl.configure(
+                text="⚠ Please enter a valid http:// or https:// URL.",
+                text_color="#F87171",
+            )
             return
 
-        self.info_lbl.configure(text="Inspecting resource...", text_color="#F59E0B")
+        self.info_lbl.configure(text="Inspecting resource & available streams...", text_color="#F59E0B")
         self.probe_btn.configure(state="disabled")
 
         def _worker():
             is_vid = is_video_url(url)
             if is_vid:
                 info = probe_video_info(url)
-                title = info.get("title", "Video")
-                self.after(0, lambda: self._update_probe_info(title, is_video=True))
+                if not self._closed:
+                    self.after(0, lambda: self._update_probe_video(info))
             else:
-                suggested = os.path.basename(url.split("?")[0]) or "download"
-                self.after(0, lambda: self._update_probe_info(suggested, is_video=False))
+                suggested = sanitize_filename(os.path.basename(url.split("?")[0]) or "download")
+                if not self._closed:
+                    self.after(0, lambda: self._update_probe_direct(suggested))
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _update_probe_info(self, title: str, is_video: bool) -> None:
+    def _update_probe_video(self, info: Dict[str, Any]) -> None:
+        if self._closed:
+            return
         self.probe_btn.configure(state="normal")
-        if is_video:
+        title = info.get("title", "Video")
+        formats = info.get("formats") or []
+
+        self._format_map = {"Best Available (Auto)": ""}
+        options = ["Best Available (Auto)"]
+        for f in formats:
+            label = f.get("label") or f"{f.get('resolution', '')} {f.get('ext', 'mp4').upper()}".strip()
+            fmt_id = str(f.get("format_id") or "")
+            if label not in self._format_map and fmt_id:
+                self._format_map[label] = fmt_id
+                options.append(label)
+
+        self.format_menu.configure(values=options)
+        self.format_menu.set(options[0])
+
+        if title and not self.filename_entry.get().strip():
+            self.filename_entry.insert(0, f"{title}.mp4")
+
+        if info.get("error"):
             self.info_lbl.configure(
-                text=f"🎬 Video: {title}\nReady to download high-definition stream.",
-                text_color="#38BDF8",
+                text=f"⚠ Probe warning: {info['error'][:110]}",
+                text_color="#F59E0B",
             )
         else:
             self.info_lbl.configure(
-                text=f"📁 Target: {title}\nMulti-connection segmented download supported.",
-                text_color="#34D399",
+                text=f"🎬 {title}\nFound {max(0, len(options) - 1)} quality/audio preset(s). Choose a format below.",
+                text_color="#38BDF8",
             )
+
+    def _update_probe_direct(self, suggested: str) -> None:
+        if self._closed:
+            return
+        self.probe_btn.configure(state="normal")
+        if suggested and not self.filename_entry.get().strip():
+            self.filename_entry.insert(0, suggested)
+        self.info_lbl.configure(
+            text=f"📁 Target: {suggested}\nMulti-connection dynamic segmented download ready.",
+            text_color="#34D399",
+        )
 
     def _on_start_click(self) -> None:
         url = self.url_entry.get().strip()
-        if not url:
+        if not url.startswith(("http://", "https://")):
+            self.info_lbl.configure(
+                text="⚠ Invalid URL. Please enter an http:// or https:// address.",
+                text_color="#F87171",
+            )
             return
 
         conns = int(self.conn_slider.get() or "4")
         folder = self.folder_entry.get().strip() or self.save_folder
+        custom_name = self.filename_entry.get().strip() or None
+        selected_fmt_label = self.format_menu.get()
+        format_id = self._format_map.get(selected_fmt_label, "")
+        queue_name = self.queue_menu.get() or "Main Queue"
 
         self.on_add({
             "url": url,
+            "filename": custom_name,
             "save_folder": folder,
             "connections": conns,
+            "format_id": format_id or None,
+            "queue_name": queue_name,
         })
-        self.destroy()
+        self._on_close()

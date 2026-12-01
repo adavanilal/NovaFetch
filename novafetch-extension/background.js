@@ -4,39 +4,49 @@
  * Features:
  *   1. Real-time media sniffing via chrome.webRequest (HLS .m3u8, DASH .mpd, GoogleVideo, MP4, VTT/SRT).
  *   2. Floating in-page video detection & dropdown stream picker (like IDM).
- *   3. Passive download interception for browser downloads.
- *   4. Native Messaging bridge dispatch to com.novafetch.host.
+ *   3. Smart passive download interception (Alt/Del bypass, >10 MB threshold toggle, Workspace exclusion).
+ *   4. Batch link grabber & expired stream link refresh bridge.
+ *   5. Native Messaging bridge dispatch to com.novafetch.host.
  */
 
-"use strict";
-
 const HOST_NAME = "com.novafetch.host";
-const PROTO_VER = 1;
+const PROTO_VER = 2;
 
-// ── In-Memory Media Registry per Tab ──────────────────────────────────────────
+// ── In-Memory State ───────────────────────────────────────────────────────────
 // tabId -> Map(uniqueKey -> mediaItem)
 const tabMediaMap = new Map();
 // tabId -> cleanTitle
 const tabTitles = new Map();
-
 // Track download IDs we've already intercepted to prevent loops
 const handledIds = new Set();
+// Hold Alt/Delete bypass timestamp (ms)
+let bypassActiveUntil = 0;
+
+const DEFAULT_SETTINGS = {
+  autoCapture: true,
+  thresholdEnabled: false,
+  minSizeMb: 10,
+};
+
+async function getSettings() {
+  try {
+    const res = await chrome.storage.local.get("nfSettings");
+    return { ...DEFAULT_SETTINGS, ...(res?.nfSettings || {}) };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function cleanTitle(raw) {
   if (!raw) return "";
   let t = raw;
-  // Remove LMS & site prefixes (e.g. "100xDevs Learner Account - ", "YouTube - ")
   t = t.replace(/^100xDevs\s*(Learner\s*Account)?\s*[-–|:]\s*/i, "");
   t = t.replace(/\s*[-–|:]\s*(YouTube|100xDevs.*)$/i, "");
-  // Replace slashes with dash so dates like 23/10/2026 become 23-10-2026
   t = t.replace(/[\/\\]/g, "-");
-  // Replace pipes and colons with dash
   t = t.replace(/[|:]/g, " - ");
-  // Remove remaining forbidden characters
   t = t.replace(/[<>"?*\x00-\x1f]/g, "");
-  // Collapse spaces and dashes
   t = t.replace(/\s+/g, " ");
   t = t.replace(/\s*-\s*(-\s*)+/g, " - ");
   t = t.replace(/-{2,}/g, "-").trim();
@@ -84,8 +94,7 @@ function getQueryParam(rawUrl, param) {
 
 function extractQuality(url) {
   const m = url.match(/(2160p|1516p|1440p|1080p|720p|480p|360p|240p|\d{3,4}x\d{3,4})/i);
-  if (m) return m[1];
-  return "";
+  return m ? m[1] : "";
 }
 
 const ITAG_MAP = {
@@ -114,7 +123,6 @@ const ITAG_MAP = {
 function classifyMedia(url, headers) {
   const urlLower = url.toLowerCase();
 
-  // Fast reject of standard web assets
   if (/\.(js|css|html|png|jpg|jpeg|gif|svg|woff2?|json)(\?|$)/i.test(url)) {
     return null;
   }
@@ -130,7 +138,7 @@ function classifyMedia(url, headers) {
     return {
       type: "subtitle",
       format: "vtt",
-      label: label,
+      label,
       quality: isAsr ? "TTML (ASR)" : "TTML Subtitles",
       itag: `sub-${lang}-${kind || "std"}`,
     };
@@ -154,7 +162,6 @@ function classifyMedia(url, headers) {
 
   // 3. YouTube Stream (googlevideo.com/videoplayback)
   if (urlLower.includes("googlevideo.com/videoplayback") || urlLower.includes("/videoplayback")) {
-    // Ignore internal player byte-range buffer chunks (range=, sq=, rbuf=) so Chrome does not get flooded
     if (url.includes("range=") || url.includes("sq=") || url.includes("rbuf=")) {
       return null;
     }
@@ -184,18 +191,17 @@ function classifyMedia(url, headers) {
     };
   }
 
-  // 4. HLS Stream Playlists (.m3u8, e.g. BunnyCDN on 100xdevs)
+  // 4. HLS Stream Playlists (.m3u8)
   if (
     urlLower.includes(".m3u8") ||
     urlLower.includes("playlist.m3u8") ||
     urlLower.includes("master.m3u8")
   ) {
     const q = extractQuality(url);
-    const label = q ? `🎬 Video (${q} HLS Stream)` : "🎬 Video (HLS Stream .m3u8)";
     return {
       type: "video",
       format: "m3u8",
-      label: label,
+      label: q ? `🎬 Video (${q} HLS Stream)` : "🎬 Video (HLS Stream .m3u8)",
       quality: q || "HLS",
       itag: q || "m3u8",
     };
@@ -212,12 +218,8 @@ function classifyMedia(url, headers) {
     };
   }
 
-  // 6. Direct Video Files (.mp4, .webm, .mkv, .mov)
-  if (
-    urlLower.includes(".mp4") ||
-    urlLower.includes(".webm") ||
-    urlLower.includes(".mkv")
-  ) {
+  // 6. Direct Video Files (.mp4, .webm, .mkv)
+  if (urlLower.includes(".mp4") || urlLower.includes(".webm") || urlLower.includes(".mkv")) {
     if (urlLower.includes(".ts") || urlLower.includes(".m4s")) {
       return null;
     }
@@ -231,7 +233,6 @@ function classifyMedia(url, headers) {
     };
   }
 
-  // Check response headers if present
   const ctype = getHeader(headers, "content-type").toLowerCase();
   if (ctype.includes("application/vnd.apple.mpegurl") || ctype.includes("application/x-mpegurl")) {
     const q = extractQuality(url);
@@ -278,7 +279,8 @@ function handleIncomingMediaRequest(details) {
   if (!tabMediaMap.has(details.tabId)) {
     tabMediaMap.set(details.tabId, new Map());
   }
-  // Key uniquely by type, stream path hash, and itag/quality so multiple resolutions and videos coexist
+  const mediaForTab = tabMediaMap.get(details.tabId);
+
   let streamId = "";
   try {
     const p = new URL(url).pathname.split("/").filter(Boolean);
@@ -295,48 +297,52 @@ function handleIncomingMediaRequest(details) {
     const suggestedFilename = `${safeTitle}${qSuffix}.${ext}`;
 
     const item = {
-      id: "media-" + Math.random().toString(36).substr(2, 9),
-      url: url,
+      id: "media-" + Math.random().toString(36).slice(2, 11),
+      url,
       type: classification.type,
       format: classification.format,
       quality: classification.quality,
       label: classification.label,
       itag: classification.itag || "",
       referrer: details.initiator || tab?.url || "",
-      suggestedFilename: suggestedFilename,
+      suggestedFilename,
       detectedAt: Date.now(),
     };
 
     mediaForTab.set(key, item);
 
-    // Update badge
     const count = mediaForTab.size;
-    chrome.action.setBadgeText({ tabId: details.tabId, text: String(count) });
-    chrome.action.setBadgeBackgroundColor({ tabId: details.tabId, color: "#6366F1" });
+    chrome.action.setBadgeText({ tabId: details.tabId, text: String(count) }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ tabId: details.tabId, color: "#6366F1" }).catch(() => {});
 
-    // Notify tab content script
     const mediaList = Array.from(mediaForTab.values());
     chrome.tabs.sendMessage(details.tabId, {
       action: "media_detected",
-      mediaList: mediaList,
+      mediaList,
     }).catch(() => {});
   }
 
-  // 1. Check if we already have the real video/lecture title cached
   const cachedTitle = tabTitles.get(details.tabId);
   if (cachedTitle && !isGenericTitle(cachedTitle)) {
-    chrome.tabs.get(details.tabId, (tab) => storeMedia(cachedTitle, tab));
+    chrome.tabs.get(details.tabId, (tab) => {
+      if (chrome.runtime.lastError) return;
+      storeMedia(cachedTitle, tab);
+    });
     return;
   }
 
-  // 2. Query content script for real video heading from the DOM
   chrome.tabs.sendMessage(details.tabId, { action: "get_page_title" }, (resp) => {
-    if (resp?.ok && resp.title && !isGenericTitle(resp.title)) {
+    const hasLastErr = Boolean(chrome.runtime.lastError);
+    if (!hasLastErr && resp?.ok && resp.title && !isGenericTitle(resp.title)) {
       const clean = cleanTitle(resp.title);
       tabTitles.set(details.tabId, clean);
-      chrome.tabs.get(details.tabId, (tab) => storeMedia(clean, tab));
+      chrome.tabs.get(details.tabId, (tab) => {
+        if (chrome.runtime.lastError) return;
+        storeMedia(clean, tab);
+      });
     } else {
       chrome.tabs.get(details.tabId, (tab) => {
+        if (chrome.runtime.lastError) return;
         storeMedia(tab?.title, tab);
       });
     }
@@ -366,19 +372,31 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.url) {
     tabMediaMap.delete(tabId);
     tabTitles.delete(tabId);
-    chrome.action.setBadgeText({ tabId, text: "" });
+    chrome.action.setBadgeText({ tabId, text: "" }).catch(() => {});
   }
 });
 
 // ── Native Messaging Dispatcher ───────────────────────────────────────────────
 
-async function getCookiesForUrl(url) {
-  try {
-    const cookies = await chrome.cookies.getAll({ url });
-    return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-  } catch {
-    return "";
+async function getCookiesForUrl(url, referrer = "") {
+  const cookieMap = new Map();
+  const targets = [url];
+  if (referrer && referrer.startsWith("http")) {
+    targets.push(referrer);
   }
+  for (const target of targets) {
+    try {
+      const cookies = await chrome.cookies.getAll({ url: target });
+      for (const c of cookies) {
+        if (!cookieMap.has(c.name)) {
+          cookieMap.set(c.name, c.value);
+        }
+      }
+    } catch {}
+  }
+  return Array.from(cookieMap.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join("; ");
 }
 
 function sendToHost(payload) {
@@ -398,35 +416,111 @@ function notify(title, message, isError = false) {
     type: "basic",
     iconUrl: "icons/icon48.png",
     title: `NovaFetch — ${title}`,
-    message: message,
+    message,
     priority: isError ? 2 : 0,
   });
 }
 
+function isOfflineError(errStr) {
+  const lower = String(errStr || "").toLowerCase();
+  return lower === "daemon_offline" || lower.includes("not running on 127.0.0.1:7878");
+}
+
 async function dispatchMediaToNovaFetch(url, referrer, filename, formatId = "") {
-  console.log("[NovaFetch] Dispatching media:", url, "format:", formatId);
   try {
-    const cookies = await getCookiesForUrl(url);
+    const cookies = await getCookiesForUrl(url, referrer);
     const payload = {
       version: PROTO_VER,
       action: "enqueue",
-      url: url,
+      url,
       referrer: referrer || "",
-      cookies: cookies,
+      cookies,
       userAgent: navigator.userAgent,
-      suggestedFilename: filename || "video.mp4",
+      suggestedFilename: filename || "",
       formatId: formatId || "",
     };
     const response = await sendToHost(payload);
     if (response?.ok) {
-      notify("Download Started", `${filename}\nSent to NovaFetch Desktop.`);
+      notify("Download Started", `${filename || url}\nSent to NovaFetch Desktop.`);
       return { ok: true, jobId: response.jobId };
-    } else {
-      notify("Failed to Queue", response?.error || "Error", true);
-      return { ok: false, error: response?.error };
     }
+    if (isOfflineError(response?.error)) {
+      notify(
+        "NovaFetch Desktop Offline",
+        "Launch NovaFetch Desktop (127.0.0.1:7878) and try again.",
+        true
+      );
+      return { ok: false, error: "NovaFetch Desktop Offline" };
+    }
+    notify("Failed to Queue", response?.detail || response?.error || "Error", true);
+    return { ok: false, error: response?.error || "Error" };
   } catch (err) {
     notify("Host Connection Failed", err.message, true);
+    return { ok: false, error: err.message };
+  }
+}
+
+async function dispatchBatchToNovaFetch(items, referrer = "") {
+  try {
+    const enriched = [];
+    for (const item of items) {
+      if (!item?.url || !item.url.startsWith("http")) continue;
+      const cookies = await getCookiesForUrl(item.url, item.referrer || referrer);
+      enriched.push({
+        url: item.url,
+        referrer: item.referrer || referrer || "",
+        cookies,
+        userAgent: navigator.userAgent,
+        suggestedFilename: item.filename || "",
+      });
+    }
+    if (enriched.length === 0) {
+      return { ok: false, error: "No valid HTTP/HTTPS URLs selected." };
+    }
+    const response = await sendToHost({
+      version: PROTO_VER,
+      action: "enqueue_batch",
+      items: enriched,
+    });
+    if (response?.ok) {
+      const cnt = response.count ?? enriched.length;
+      notify("Batch Queued", `${cnt} download(s) sent to NovaFetch Desktop.`);
+      return { ok: true, count: cnt, jobIds: response.jobIds || [] };
+    }
+    if (isOfflineError(response?.error)) {
+      notify("NovaFetch Desktop Offline", "Launch NovaFetch Desktop and try again.", true);
+      return { ok: false, error: "NovaFetch Desktop Offline" };
+    }
+    return { ok: false, error: response?.detail || response?.error || "Batch enqueue failed" };
+  } catch (err) {
+    notify("Host Connection Failed", err.message, true);
+    return { ok: false, error: err.message };
+  }
+}
+
+async function dispatchRefreshUrlToNovaFetch(jobId, url, referrer = "", filename = "") {
+  try {
+    const cookies = await getCookiesForUrl(url, referrer);
+    const response = await sendToHost({
+      version: PROTO_VER,
+      action: "refresh_url",
+      jobId: jobId || "",
+      url,
+      referrer: referrer || "",
+      cookies,
+      userAgent: navigator.userAgent,
+      suggestedFilename: filename || "",
+    });
+    if (response?.ok) {
+      notify("Link Refreshed", "NovaFetch resumed download from saved byte offset.");
+      return { ok: true, jobId: response.jobId };
+    }
+    if (isOfflineError(response?.error)) {
+      notify("NovaFetch Desktop Offline", "Launch NovaFetch Desktop and try again.", true);
+      return { ok: false, error: "NovaFetch Desktop Offline" };
+    }
+    return { ok: false, error: response?.detail || response?.error || "Refresh failed" };
+  } catch (err) {
     return { ok: false, error: err.message };
   }
 }
@@ -442,37 +536,116 @@ const DOWNLOAD_EXTENSIONS = new Set([
   "iso","img","bin","m3u8",
 ]);
 
+const IGNORED_SCHEMES = ["blob:", "data:", "chrome-extension:", "chrome:", "about:", "javascript:"];
+const WORKSPACE_HOSTS = new Set(["docs.google.com", "mail.google.com", "sheets.google.com", "slides.google.com"]);
+
+function shouldIgnoreDownloadUrl(rawUrl) {
+  if (!rawUrl) return true;
+  const lower = rawUrl.toLowerCase();
+  if (IGNORED_SCHEMES.some((s) => lower.startsWith(s))) {
+    return true;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    if (!["http:", "https:"].includes(parsed.protocol)) {
+      return true;
+    }
+    if (WORKSPACE_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return true;
+    }
+  } catch {
+    return true;
+  }
+  return false;
+}
+
 chrome.downloads.onCreated.addListener(async (item) => {
   if (handledIds.has(item.id)) return;
-  const path = new URL(item.url).pathname;
-  const dot = path.lastIndexOf(".");
-  const ext = dot !== -1 ? path.slice(dot + 1).toLowerCase() : "";
+  if (Date.now() < bypassActiveUntil) return;
+
+  const targetUrl = item.finalUrl || item.url;
+  if (shouldIgnoreDownloadUrl(targetUrl)) return;
+
+  const settings = await getSettings();
+  if (!settings.autoCapture) return;
+
+  if (settings.thresholdEnabled && item.fileSize > 0) {
+    const minBytes = (Number(settings.minSizeMb) || 10) * 1024 * 1024;
+    if (item.fileSize < minBytes) return;
+  }
+
+  let ext = "";
+  try {
+    const path = new URL(targetUrl).pathname;
+    const dot = path.lastIndexOf(".");
+    ext = dot !== -1 ? path.slice(dot + 1).toLowerCase() : "";
+  } catch {
+    return;
+  }
 
   if (!DOWNLOAD_EXTENSIONS.has(ext)) return;
 
   handledIds.add(item.id);
   try {
     await chrome.downloads.cancel(item.id);
+    await chrome.downloads.erase({ id: item.id });
   } catch {}
 
-  await dispatchMediaToNovaFetch(item.url, item.referrer, item.filename);
+  await dispatchMediaToNovaFetch(targetUrl, item.referrer, item.filename);
 });
 
-// ── Context Menu ──────────────────────────────────────────────────────────────
+// ── Context Menus (Single Unified Registration) ───────────────────────────────
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({
-    id: "novafetch-download",
-    title: "Download with NovaFetch",
-    contexts: ["link", "video", "audio"],
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: "nf_download_link",
+      title: "Download link with NovaFetch",
+      contexts: ["link"],
+    });
+    chrome.contextMenus.create({
+      id: "nf_download_media",
+      title: "Download video/audio with NovaFetch",
+      contexts: ["video", "audio"],
+    });
+    chrome.contextMenus.create({
+      id: "nf_download_image",
+      title: "Download image with NovaFetch",
+      contexts: ["image"],
+    });
+    chrome.contextMenus.create({
+      id: "nf_download_all",
+      title: "Download All Links with NovaFetch",
+      contexts: ["page"],
+    });
   });
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== "novafetch-download") return;
-  const url = info.srcUrl || info.linkUrl || tab?.url;
+  if (info.menuItemId === "nf_download_all") {
+    if (!tab?.id) return;
+    chrome.tabs.sendMessage(tab.id, { action: "scan_page_links" }, async (resp) => {
+      if (chrome.runtime.lastError || !resp?.ok || !Array.isArray(resp.links) || resp.links.length === 0) {
+        notify("Link Grabber", "No downloadable links found on this page.", true);
+        return;
+      }
+      const candidates = resp.links.filter((l) => l.isDownloadable);
+      if (candidates.length === 0) {
+        notify("Link Grabber", "Open the NovaFetch popup → Page Links to filter all page URLs.");
+        return;
+      }
+      await dispatchBatchToNovaFetch(candidates, tab.url || "");
+    });
+    return;
+  }
+
+  if (!["nf_download_link", "nf_download_media", "nf_download_image"].includes(info.menuItemId)) {
+    return;
+  }
+  const targetUrl = info.srcUrl || info.linkUrl;
+  if (!targetUrl) return;
   const referrer = tab?.url || "";
-  await dispatchMediaToNovaFetch(url, referrer, "media_download");
+  await dispatchMediaToNovaFetch(targetUrl, referrer);
 });
 
 // ── Message Dispatcher (Popup & Content Script) ───────────────────────────────
@@ -489,6 +662,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.action === "set_bypass_key") {
+    bypassActiveUntil = msg.active ? Date.now() + 3000 : 0;
+    sendResponse({ ok: true });
+    return false;
+  }
+
   if (msg.action === "set_tab_title") {
     const tabId = sender.tab?.id || msg.tabId;
     if (tabId && msg.title) {
@@ -496,7 +675,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!isGenericTitle(clean)) {
         tabTitles.set(tabId, clean);
 
-        // Update all media items previously stored for this tab
         const mediaForTab = tabMediaMap.get(tabId);
         if (mediaForTab && mediaForTab.size > 0) {
           for (const item of mediaForTab.values()) {
@@ -504,11 +682,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             const qSuffix = item.quality ? ` [${item.quality}]` : "";
             item.suggestedFilename = `${clean}${qSuffix}.${ext}`;
           }
-          // Re-broadcast updated media list to the tab
           const mediaList = Array.from(mediaForTab.values());
           chrome.tabs.sendMessage(tabId, {
             action: "media_detected",
-            mediaList: mediaList,
+            mediaList,
           }).catch(() => {});
         }
       }
@@ -522,14 +699,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (tabId) {
       tabMediaMap.delete(tabId);
       tabTitles.delete(tabId);
-      chrome.action.setBadgeText({ tabId, text: "" });
+      chrome.action.setBadgeText({ tabId, text: "" }).catch(() => {});
     }
     sendResponse({ ok: true });
     return false;
   }
 
   if (msg.action === "register_page_streams") {
-    // Content script on YouTube or other sites discovered streams directly from player
     const tabId = sender.tab?.id;
     if (tabId && Array.isArray(msg.streams)) {
       if (!tabMediaMap.has(tabId)) {
@@ -543,8 +719,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
       }
       const count = mediaForTab.size;
-      chrome.action.setBadgeText({ tabId, text: String(count) });
-      chrome.action.setBadgeBackgroundColor({ tabId, color: "#6366F1" });
+      chrome.action.setBadgeText({ tabId, text: String(count) }).catch(() => {});
+      chrome.action.setBadgeBackgroundColor({ tabId, color: "#6366F1" }).catch(() => {});
     }
     sendResponse({ ok: true });
     return false;
@@ -567,35 +743,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     dispatchMediaToNovaFetch(msg.url, msg.referrer, msg.suggestedFilename).then(sendResponse);
     return true;
   }
-});
 
-// ── Context Menus ─────────────────────────────────────────────────────────────
-chrome.runtime.onInstalled.addListener(() => {
-  try {
-    chrome.contextMenus.create({
-      id: "nf_download_link",
-      title: "Download link with NovaFetch",
-      contexts: ["link"],
-    });
-    chrome.contextMenus.create({
-      id: "nf_download_media",
-      title: "Download video/audio with NovaFetch",
-      contexts: ["video", "audio"],
-    });
-    chrome.contextMenus.create({
-      id: "nf_download_image",
-      title: "Download image with NovaFetch",
-      contexts: ["image"],
-    });
-  } catch (e) {
-    // Context menu already exists
+  if (msg.action === "enqueue_batch") {
+    dispatchBatchToNovaFetch(msg.items || [], msg.referrer || "").then(sendResponse);
+    return true;
+  }
+
+  if (msg.action === "refresh_url") {
+    dispatchRefreshUrlToNovaFetch(msg.jobId, msg.url, msg.referrer, msg.suggestedFilename).then(sendResponse);
+    return true;
   }
 });
-
-chrome.contextMenus.onClicked.addListener((info, tab) => {
-  const targetUrl = info.srcUrl || info.linkUrl;
-  if (!targetUrl) return;
-  const referrer = tab?.url || "";
-  dispatchMediaToNovaFetch(targetUrl, referrer);
-});
-

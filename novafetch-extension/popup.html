@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NovaFetch</title>
+  <title>NovaFetch v1.1.0</title>
   <style>
     :root {
       --bg: #0f1117;
@@ -12,6 +12,7 @@
       --accent: #4f46e5;
       --accent2: #7c3aed;
       --green: #34d399;
+      --amber: #f59e0b;
       --red: #f87171;
       --text: #e2e8f0;
       --muted: #64748b;
@@ -20,7 +21,7 @@
     }
     * { margin:0; padding:0; box-sizing:border-box; }
     body {
-      width: 380px;
+      width: 400px;
       background: var(--bg);
       color: var(--text);
       font-family: var(--font);
@@ -31,8 +32,9 @@
       padding: 12px 16px;
       display: flex;
       align-items: center;
-      gap: 10px;
+      justify-content: space-between;
     }
+    .brand { display: flex; align-items: center; gap: 10px; }
     header .logo {
       width: 28px; height: 28px;
       background: rgba(255,255,255,0.2);
@@ -41,7 +43,15 @@
       font-size: 15px;
     }
     header h1 { font-size: 14px; font-weight: 700; letter-spacing: 0.3px; color: #fff; }
-    header .version { font-size: 10px; opacity: 0.8; color: #e0e7ff; }
+    header .version { font-size: 10px; opacity: 0.85; color: #e0e7ff; }
+    .ver-pill {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.18);
+      color: #fff;
+    }
 
     .section {
       padding: 10px 14px;
@@ -60,8 +70,8 @@
       align-items: center;
     }
 
-    /* Status pill */
-    .status-row { display: flex; align-items: center; gap: 8px; }
+    .status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .status-left { display: flex; align-items: center; gap: 8px; }
     .dot {
       width: 8px; height: 8px; border-radius: 50%;
       background: var(--muted);
@@ -69,10 +79,20 @@
       transition: background 0.3s;
     }
     .dot.green  { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    .dot.amber  { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
     .dot.red    { background: var(--red);   box-shadow: 0 0 6px var(--red); }
     .status-text { font-size: 11px; color: #cbd5e1; }
 
-    /* Media List */
+    .toggle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10px;
+      color: #cbd5e1;
+      cursor: pointer;
+      user-select: none;
+    }
+
     .media-list {
       display: flex;
       flex-direction: column;
@@ -84,20 +104,20 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       padding: 8px 10px;
       background: var(--surface);
       border: 1px solid rgba(255,255,255,0.06);
       border-radius: var(--radius);
       transition: border-color 0.15s;
     }
-    .media-item:hover {
-      border-color: rgba(99, 102, 241, 0.4);
-    }
+    .media-item:hover { border-color: rgba(99, 102, 241, 0.4); }
     .media-info {
       display: flex;
       flex-direction: column;
       gap: 2px;
-      max-width: 250px;
+      min-width: 0;
+      flex: 1;
     }
     .media-name {
       font-weight: 600;
@@ -122,6 +142,7 @@
       color: #a5b4fc;
       font-size: 9px;
       font-weight: 700;
+      flex-shrink: 0;
     }
     .media-badge.vtt {
       background: rgba(52, 211, 153, 0.2);
@@ -135,15 +156,16 @@
     }
     .filter-bar {
       display: flex;
-      gap: 5px;
+      gap: 4px;
       margin-bottom: 8px;
+      flex-wrap: wrap;
     }
     .filter-tab {
       background: var(--surface);
       border: 1px solid rgba(255,255,255,0.08);
       border-radius: 4px;
       color: var(--muted);
-      padding: 3px 8px;
+      padding: 3px 7px;
       font-size: 10px;
       font-weight: 600;
       cursor: pointer;
@@ -173,6 +195,15 @@
     .media-btn:hover { background: #4338ca; }
     .media-btn.done { background: #10b981; pointer-events: none; }
 
+    .batch-controls {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .batch-controls.visible { display: flex; }
+    .batch-row { display: flex; gap: 6px; align-items: center; }
+
     .empty-media {
       padding: 12px;
       text-align: center;
@@ -182,22 +213,22 @@
       border-radius: var(--radius);
     }
 
-    /* Manual input */
     .input-group { display: flex; flex-direction: column; gap: 6px; }
-    input[type="url"] {
+    input[type="url"], input[type="text"] {
       width: 100%;
       background: var(--surface2);
       border: 1px solid rgba(255,255,255,0.08);
       border-radius: var(--radius);
       color: var(--text);
-      padding: 7px 9px;
+      padding: 6px 9px;
       font-size: 11px;
       outline: none;
     }
-    input[type="url"]:focus { border-color: var(--accent); }
+    input[type="url"]:focus, input[type="text"]:focus { border-color: var(--accent); }
 
+    .btn-row { display: flex; gap: 6px; }
     .btn-manual {
-      width: 100%;
+      flex: 1;
       padding: 7px;
       background: #334155;
       border: none;
@@ -208,6 +239,10 @@
       cursor: pointer;
     }
     .btn-manual:hover { background: #475569; }
+    .btn-accent {
+      background: #4f46e5;
+    }
+    .btn-accent:hover { background: #4338ca; }
 
     .result {
       margin-top: 6px;
@@ -230,23 +265,32 @@
 <body>
 
   <header>
-    <div class="logo">⚡</div>
-    <div>
-      <h1>NovaFetch</h1>
-      <div class="version">Stream Sniffer & Download Manager</div>
+    <div class="brand">
+      <div class="logo">⚡</div>
+      <div>
+        <h1>NovaFetch</h1>
+        <div class="version">Stream Sniffer & Batch Grabber</div>
+      </div>
     </div>
+    <span class="ver-pill">v1.1.0</span>
   </header>
 
   <div class="section">
     <div class="status-row">
-      <div class="dot" id="hostDot"></div>
-      <span class="status-text" id="hostStatus">Checking native bridge…</span>
+      <div class="status-left">
+        <div class="dot" id="hostDot"></div>
+        <span class="status-text" id="hostStatus">Checking native bridge…</span>
+      </div>
+      <label class="toggle-pill" title="Skip auto-capturing downloads smaller than 10 MB">
+        <input type="checkbox" id="thresholdToggle" />
+        <span>&gt;10 MB only</span>
+      </label>
     </div>
   </div>
 
   <div class="section">
     <div class="section-title">
-      <span>Detected Media Streams</span>
+      <span>Detected Streams &amp; Page Links</span>
       <span id="streamCount" style="color:#a5b4fc; font-weight:700;">0 found</span>
     </div>
     <div class="filter-bar" id="filterBar">
@@ -254,23 +298,36 @@
       <button class="filter-tab" data-type="video">Video 🎬</button>
       <button class="filter-tab" data-type="audio">Audio 🎵</button>
       <button class="filter-tab" data-type="subtitle">Subtitles 💬</button>
+      <button class="filter-tab" data-type="links">Page Links 🔗</button>
     </div>
+
+    <div class="batch-controls" id="batchControls">
+      <div class="batch-row">
+        <input type="text" id="linkFilterInput" placeholder="Filter e.g. *.pdf, *.mp4, *.zip" />
+        <button class="media-btn" id="selectAllLinksBtn" type="button">All</button>
+        <button class="media-btn btn-accent" id="downloadSelectedBtn" type="button">Download Selected</button>
+      </div>
+    </div>
+
     <div class="media-list" id="mediaList">
       <div class="empty-media">Play the video on this page to detect streams (.m3u8, .mp4, subtitles).</div>
     </div>
   </div>
 
   <div class="section">
-    <div class="section-title">Manual URL</div>
+    <div class="section-title">Manual URL / Refresh Expired</div>
     <div class="input-group">
       <input type="url" id="urlInput" placeholder="https://... (direct stream / file link)" />
-      <button class="btn-manual" id="enqueueBtn">Send to NovaFetch</button>
+      <div class="btn-row">
+        <button class="btn-manual" id="enqueueBtn">Send to NovaFetch</button>
+        <button class="btn-manual btn-accent" id="refreshBtn" title="Refresh expired 403/410 task URL in desktop">↻ Refresh Expired</button>
+      </div>
     </div>
     <div class="result" id="result"></div>
   </div>
 
   <footer>
-    Hover over video for floating button • All formats detected
+    Hold Alt/Del while clicking a link to bypass auto-capture
   </footer>
 
   <script src="popup.js"></script>

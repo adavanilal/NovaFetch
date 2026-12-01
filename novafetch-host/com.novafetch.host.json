@@ -1,9 +1,0 @@
-{
-  "name": "com.novafetch.host",
-  "description": "NovaFetch Native Messaging Host \u00e2\u20ac\u201d bridges Chrome extensions to the NovaFetch download daemon",
-  "path": "C:\\Users\\amit0\\Code\\Projects\\NovaFetch\\novafetch-host\\host_wrapper.bat",
-  "type": "stdio",
-  "allowed_origins": [
-    "chrome-extension://domjcojclakifehfaeloecpdiedpgnpn/"
-  ]
-}
