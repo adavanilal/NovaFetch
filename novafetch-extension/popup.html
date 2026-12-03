@@ -3,59 +3,78 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NovaFetch v1.1.0</title>
+  <title>NovaFetch v1.1.1</title>
   <style>
     :root {
-      --bg: #0f1117;
-      --surface: #181d2e;
-      --surface2: #22263a;
-      --accent: #4f46e5;
-      --accent2: #7c3aed;
-      --green: #34d399;
-      --amber: #f59e0b;
-      --red: #f87171;
-      --text: #e2e8f0;
-      --muted: #64748b;
-      --radius: 8px;
+      --bg: #111317;
+      --surface: #16181E;
+      --card: #1A1D24;
+      --card-hover: #212530;
+      --input: #1E222B;
+      --border: #2A2E3A;
+      --accent: #6366F1;
+      --accent-hover: #4F46E5;
+      --cyan: #38BDF8;
+      --green: #10B981;
+      --amber: #F59E0B;
+      --red: #F43F5E;
+      --text: #F8FAFC;
+      --text-soft: #CBD5E1;
+      --muted: #8E96A8;
+      --bento-blue: #DCE7F5;
+      --bento-mint: #D8ECDC;
+      --bento-amber: #FBF0C9;
+      --bento-lavender: #EBE0F8;
+      --ink-dark: #111317;
+      --radius: 10px;
       --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
     * { margin:0; padding:0; box-sizing:border-box; }
     body {
-      width: 400px;
+      width: 410px;
       background: var(--bg);
       color: var(--text);
       font-family: var(--font);
       font-size: 13px;
     }
     header {
-      background: linear-gradient(135deg, #4f46e5, #7c3aed);
-      padding: 12px 16px;
+      position: relative;
+      background: linear-gradient(135deg, #16181E 0%, #1D2130 65%, #231D38 100%);
+      padding: 13px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+    }
+    header::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, #38BDF8, #6366F1, #10B981, #F59E0B);
     }
     .brand { display: flex; align-items: center; gap: 10px; }
     header .logo {
-      width: 28px; height: 28px;
-      background: rgba(255,255,255,0.2);
-      border-radius: 6px;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 15px;
+      width: 30px; height: 30px;
+      border-radius: 8px;
+      display: block;
+      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.35);
     }
-    header h1 { font-size: 14px; font-weight: 700; letter-spacing: 0.3px; color: #fff; }
-    header .version { font-size: 10px; opacity: 0.85; color: #e0e7ff; }
+    header h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.3px; color: #F8FAFC; }
+    header .version { font-size: 10px; color: var(--muted); margin-top: 1px; }
     .ver-pill {
       font-size: 10px;
       font-weight: 700;
-      padding: 2px 7px;
-      border-radius: 10px;
-      background: rgba(255,255,255,0.18);
-      color: #fff;
+      padding: 3px 8px;
+      border-radius: 8px;
+      background: #2A1F42;
+      border: 1px solid rgba(196, 181, 253, 0.28);
+      color: #C4B5FD;
     }
 
     .section {
-      padding: 10px 14px;
-      border-bottom: 1px solid rgba(255,255,255,0.06);
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
     }
     .section:last-child { border-bottom: none; }
     .section-title {
@@ -63,14 +82,23 @@
       text-transform: uppercase;
       letter-spacing: 1px;
       color: var(--muted);
-      margin-bottom: 6px;
-      font-weight: 600;
+      margin-bottom: 8px;
+      font-weight: 700;
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
 
-    .status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 8px 11px;
+    }
     .status-left { display: flex; align-items: center; gap: 8px; }
     .dot {
       width: 8px; height: 8px; border-radius: 50%;
@@ -78,40 +106,53 @@
       flex-shrink: 0;
       transition: background 0.3s;
     }
-    .dot.green  { background: var(--green); box-shadow: 0 0 6px var(--green); }
-    .dot.amber  { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
-    .dot.red    { background: var(--red);   box-shadow: 0 0 6px var(--red); }
-    .status-text { font-size: 11px; color: #cbd5e1; }
+    .dot.green  { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .dot.amber  { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+    .dot.red    { background: var(--red);   box-shadow: 0 0 8px var(--red); }
+    .status-text { font-size: 11px; color: var(--text-soft); font-weight: 500; }
 
     .toggle-pill {
       display: inline-flex;
       align-items: center;
       gap: 5px;
       font-size: 10px;
-      color: #cbd5e1;
+      color: var(--text-soft);
+      background: var(--input);
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      border-radius: 999px;
       cursor: pointer;
       user-select: none;
     }
+    .toggle-pill input { accent-color: var(--accent); cursor: pointer; }
 
     .media-list {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      max-height: 220px;
+      max-height: 224px;
       overflow-y: auto;
+      padding-right: 2px;
     }
+    .media-list::-webkit-scrollbar { width: 5px; }
+    .media-list::-webkit-scrollbar-track { background: transparent; }
+    .media-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
     .media-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
       padding: 8px 10px;
-      background: var(--surface);
-      border: 1px solid rgba(255,255,255,0.06);
+      background: var(--card);
+      border: 1px solid var(--border);
       border-radius: var(--radius);
-      transition: border-color 0.15s;
+      transition: border-color 0.15s, background 0.15s;
     }
-    .media-item:hover { border-color: rgba(99, 102, 241, 0.4); }
+    .media-item:hover {
+      background: var(--card-hover);
+      border-color: rgba(99, 102, 241, 0.5);
+    }
     .media-info {
       display: flex;
       flex-direction: column;
@@ -121,7 +162,7 @@
     }
     .media-name {
       font-weight: 600;
-      color: #f8fafc;
+      color: var(--text);
       font-size: 11.5px;
       display: flex;
       align-items: center;
@@ -129,71 +170,89 @@
     }
     .media-url {
       font-size: 10px;
-      color: #94a3b8;
+      color: var(--muted);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .media-badge {
-      padding: 1px 5px;
-      background: rgba(99, 102, 241, 0.2);
-      border: 1px solid rgba(99, 102, 241, 0.4);
-      border-radius: 4px;
-      color: #a5b4fc;
+      padding: 2px 6px;
+      background: #2A1F42;
+      border: 1px solid rgba(196, 181, 253, 0.3);
+      border-radius: 5px;
+      color: #C4B5FD;
       font-size: 9px;
       font-weight: 700;
       flex-shrink: 0;
     }
     .media-badge.vtt {
-      background: rgba(52, 211, 153, 0.2);
-      border-color: rgba(52, 211, 153, 0.4);
-      color: #6ee7b7;
+      background: #152F27;
+      border-color: rgba(110, 231, 183, 0.3);
+      color: #6EE7B7;
     }
     .media-badge.audio {
-      background: rgba(245, 158, 11, 0.2);
-      border-color: rgba(245, 158, 11, 0.4);
-      color: #fcd34d;
+      background: #332614;
+      border-color: rgba(252, 211, 77, 0.3);
+      color: #FCD34D;
     }
     .filter-bar {
       display: flex;
-      gap: 4px;
+      gap: 5px;
       margin-bottom: 8px;
       flex-wrap: wrap;
     }
     .filter-tab {
-      background: var(--surface);
-      border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 4px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 7px;
       color: var(--muted);
-      padding: 3px 7px;
+      padding: 4px 8px;
       font-size: 10px;
       font-weight: 600;
       cursor: pointer;
       transition: all 0.15s;
     }
     .filter-tab:hover {
-      color: #fff;
-      border-color: rgba(99, 102, 241, 0.4);
+      color: var(--text);
+      border-color: #475569;
     }
     .filter-tab.active {
-      background: rgba(79, 70, 229, 0.25);
-      border-color: #6366f1;
-      color: #a5b4fc;
+      background: var(--bento-blue);
+      border-color: var(--bento-blue);
+      color: var(--ink-dark);
+      font-weight: 700;
     }
+    .filter-tab[data-type="video"].active {
+      background: var(--bento-lavender);
+      border-color: var(--bento-lavender);
+    }
+    .filter-tab[data-type="audio"].active {
+      background: var(--bento-amber);
+      border-color: var(--bento-amber);
+    }
+    .filter-tab[data-type="subtitle"].active {
+      background: var(--bento-mint);
+      border-color: var(--bento-mint);
+    }
+    .filter-tab[data-type="links"].active {
+      background: var(--bento-blue);
+      border-color: var(--bento-blue);
+    }
+
     .media-btn {
-      background: #4f46e5;
+      background: var(--accent);
       border: none;
       color: #fff;
       padding: 5px 10px;
-      border-radius: 5px;
+      border-radius: 7px;
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
       transition: background 0.15s;
     }
-    .media-btn:hover { background: #4338ca; }
-    .media-btn.done { background: #10b981; pointer-events: none; }
+    .media-btn:hover { background: var(--accent-hover); }
+    .media-btn.done { background: var(--green); pointer-events: none; }
 
     .batch-controls {
       display: none;
@@ -205,60 +264,64 @@
     .batch-row { display: flex; gap: 6px; align-items: center; }
 
     .empty-media {
-      padding: 12px;
+      padding: 14px;
       text-align: center;
-      color: #64748b;
+      color: var(--muted);
       font-size: 11px;
-      background: var(--surface2);
+      background: var(--card);
+      border: 1px dashed var(--border);
       border-radius: var(--radius);
     }
 
-    .input-group { display: flex; flex-direction: column; gap: 6px; }
+    .input-group { display: flex; flex-direction: column; gap: 7px; }
     input[type="url"], input[type="text"] {
       width: 100%;
-      background: var(--surface2);
-      border: 1px solid rgba(255,255,255,0.08);
-      border-radius: var(--radius);
+      background: var(--input);
+      border: 1px solid var(--border);
+      border-radius: 8px;
       color: var(--text);
-      padding: 6px 9px;
+      padding: 7px 10px;
       font-size: 11px;
       outline: none;
     }
     input[type="url"]:focus, input[type="text"]:focus { border-color: var(--accent); }
 
-    .btn-row { display: flex; gap: 6px; }
+    .btn-row { display: flex; gap: 7px; }
     .btn-manual {
       flex: 1;
-      padding: 7px;
-      background: #334155;
-      border: none;
-      border-radius: var(--radius);
-      color: #f8fafc;
+      padding: 7px 10px;
+      background: #242936;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
+      transition: background 0.15s;
     }
-    .btn-manual:hover { background: #475569; }
+    .btn-manual:hover { background: #31384A; }
     .btn-accent {
-      background: #4f46e5;
+      background: var(--accent);
+      border-color: var(--accent);
     }
-    .btn-accent:hover { background: #4338ca; }
+    .btn-accent:hover { background: var(--accent-hover); }
 
     .result {
-      margin-top: 6px;
-      padding: 6px 8px;
-      border-radius: 6px;
+      margin-top: 7px;
+      padding: 7px 9px;
+      border-radius: 7px;
       font-size: 11px;
       display: none;
     }
-    .result.ok  { background: rgba(52,211,153,0.12); border: 1px solid rgba(52,211,153,0.3); color: var(--green); }
-    .result.err { background: rgba(248,113,113,0.12); border: 1px solid rgba(248,113,113,0.3); color: var(--red); }
+    .result.ok  { background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); color: #6EE7B7; }
+    .result.err { background: rgba(244,63,94,0.12); border: 1px solid rgba(244,63,94,0.35); color: #FDA4AF; }
 
     footer {
-      padding: 8px 14px;
+      padding: 9px 14px;
       text-align: center;
       color: var(--muted);
       font-size: 10px;
+      background: var(--surface);
     }
   </style>
 </head>
@@ -266,13 +329,13 @@
 
   <header>
     <div class="brand">
-      <div class="logo">⚡</div>
+      <img class="logo" src="icons/icon48.png" alt="NovaFetch" />
       <div>
         <h1>NovaFetch</h1>
         <div class="version">Stream Sniffer & Batch Grabber</div>
       </div>
     </div>
-    <span class="ver-pill">v1.1.0</span>
+    <span class="ver-pill">v1.1.1</span>
   </header>
 
   <div class="section">
@@ -291,7 +354,7 @@
   <div class="section">
     <div class="section-title">
       <span>Detected Streams &amp; Page Links</span>
-      <span id="streamCount" style="color:#a5b4fc; font-weight:700;">0 found</span>
+      <span id="streamCount" style="background:#1D2C44; color:#7DD3FC; padding:2px 7px; border-radius:6px; font-weight:700;">0 found</span>
     </div>
     <div class="filter-bar" id="filterBar">
       <button class="filter-tab active" data-type="all">All</button>

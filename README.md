@@ -4,11 +4,18 @@
 [![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-brightgreen.svg)](https://www.python.org/)
 [![Chrome Extension: MV3](https://img.shields.io/badge/Chrome%20Extension-Manifest%20V3-orange.svg)](novafetch-extension/)
 [![Platform: Windows 11 / 10](https://img.shields.io/badge/Platform-Windows%2011%20%2F%2010-0078D6.svg)](https://microsoft.com/windows)
-[![Release: v1.1.0](https://img.shields.io/badge/Release-v1.1.0-purple.svg)](dist/)
+[![Release: v1.1.1](https://img.shields.io/badge/Release-v1.1.1-purple.svg)](dist/)
 
 **NovaFetch** is an independent, high-performance Internet Download Manager alternative designed for power users. It ships as a **single standalone `NovaFetch.exe`** (requiring no Python installation) paired with the `novafetch-extension/` Manifest V3 browser extension.
 
 ---
+
+## ✨ What's New in v1.1.1
+
+- **Dark Cinematic + Colourful Bento Redesign:** Updated the desktop manager, Add Download dialog, extension popup, and floating stream bar to deep charcoal-obsidian surfaces (`#111317` / `#16181E` / `#1A1D24`) with a Command Center hero banner, 4 clickable pastel bento stat cards (Live Speed, Active, Completed, Total Tasks), and colourful category/status badges.
+- **Download Integrity & HTML/200 Corruption Guards:** Rejects unexpected HTML interstitial pages (`text/html`) on binary/archive downloads, preserves `.part` checkpoints if a mid-download `200` HTML response arrives, and cleans orphan `.part`/temp files when deleting tasks.
+- **Unified Brand Logo Assets:** Bundled NovaFetch logo assets across the desktop window/tray/exe (`novafetch-desktop/assets/`) and Chrome/Edge extension icons (`16px`, `48px`, `128px`).
+- **Video-Only Draggable Floating Bar & Safe Messaging:** Extension floating toolbar now appears only when a real video/stream is present, supports dragging anywhere across the viewport, and handles extension reloads cleanly via `safeSendMessage`.
 
 ## ✨ What's New in v1.1.0
 
@@ -24,18 +31,18 @@
 
 ---
 
-## 📦 Release Structure (`NovaFetch-v1.1.0-Windows-x64.zip`)
+## 📦 Release Structure (`NovaFetch-v1.1.1-Windows-x64.zip`)
 
 The release archive contains only two items at the root—no Python installation or setup scripts required:
 
 ```text
-NovaFetch-v1.1.0-Windows-x64.zip
+NovaFetch-v1.1.1-Windows-x64.zip
 ├── NovaFetch.exe           ← Dual-mode Desktop App + Native Messaging Host (FFmpeg bundled)
 └── novafetch-extension/    ← Chrome / Edge Manifest V3 extension folder
 ```
 
 ### Quick Start (End Users — No Python Required)
-1. **Extract** `NovaFetch-v1.1.0-Windows-x64.zip` to a permanent folder (e.g., `C:\Tools\NovaFetch\`).
+1. **Extract** `NovaFetch-v1.1.1-Windows-x64.zip` to a permanent folder (e.g., `C:\Tools\NovaFetch\`).
 2. **Run `NovaFetch.exe`**:
    - Opens the Desktop Download Manager and starts the local bridge at `127.0.0.1:7878`.
    - Automatically writes `%APPDATA%\NovaFetch\com.novafetch.host.json` pointing to `NovaFetch.exe` and registers both Chrome and Edge under `HKCU\Software\...\NativeMessagingHosts\com.novafetch.host`.
@@ -53,7 +60,7 @@ NovaFetch-v1.1.0-Windows-x64.zip
 
 ```text
 NovaFetch/
-├── VERSION                      ← Single version source of truth (1.1.0)
+├── VERSION                      ← Single version source of truth (1.1.1)
 ├── NovaFetch.spec               ← PyInstaller --onefile --windowed build spec
 ├── novafetch-desktop/           ← Windows Desktop Application & Download Engine
 │   ├── main.py                  ← Dual-mode entry point (GUI + --native-host stdio mode)
@@ -73,7 +80,7 @@ NovaFetch/
 │       └── add_dialog.py        ← URL inspector, quality picker, filename & queue modal
 │
 ├── novafetch-extension/         ← Chrome/Edge Browser Extension (Manifest V3)
-│   ├── manifest.json            ← Extension configuration (v1.1.0)
+│   ├── manifest.json            ← Extension configuration (v1.1.1)
 │   ├── background.js            ← Stream sniffer, context menus, batch & refresh dispatcher
 │   ├── content.js               ← In-page floating toolbar, page link scanner & Alt/Del bypass
 │   ├── popup.html / popup.js    ← Stream filter tabs, Page Links batch grabber & >10 MB toggle

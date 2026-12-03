@@ -92,7 +92,7 @@ chrome.runtime.sendMessage({ action: "ping_host" }, (resp) => {
     hostStatus.textContent = `Host v${resp.hostVersion ?? "2"} OK — Desktop offline`;
   } else {
     hostDot.className = "dot green";
-    hostStatus.textContent = `Connected (Desktop v${resp.daemonVersion ?? "1.1.0"})`;
+    hostStatus.textContent = `Connected (Desktop v${resp.daemonVersion ?? "1.1.1"})`;
   }
 });
 

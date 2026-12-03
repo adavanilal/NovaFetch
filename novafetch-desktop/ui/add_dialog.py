@@ -12,10 +12,10 @@ import customtkinter as ctk
 from typing import Optional, Callable, Dict, Any, List
 
 try:
-    from engine.utils import is_video_url, get_default_downloads_folder, sanitize_filename
+    from engine.utils import is_video_url, get_default_downloads_folder, sanitize_filename, get_asset_path
     from engine.video_downloader import probe_video_info
 except ImportError:
-    from ..engine.utils import is_video_url, get_default_downloads_folder, sanitize_filename
+    from ..engine.utils import is_video_url, get_default_downloads_folder, sanitize_filename, get_asset_path
     from ..engine.video_downloader import probe_video_info
 
 
@@ -41,6 +41,14 @@ class AddDownloadDialog(ctk.CTkToplevel):
         self.grab_set()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
+        ico = get_asset_path("novafetch.ico")
+        if ico:
+            try:
+                self.iconbitmap(ico)
+            except Exception:
+                pass
+            self.after(220, lambda: not self._closed and self.iconbitmap(ico))
+
         self.save_folder = get_default_downloads_folder()
         self.video_info: Optional[Dict[str, Any]] = None
         self._format_map: Dict[str, str] = {"Best Available (Auto)": ""}
@@ -52,25 +60,44 @@ class AddDownloadDialog(ctk.CTkToplevel):
         self.destroy()
 
     def _build_ui(self, initial_url: str) -> None:
-        self.configure(fg_color="#131722")
+        bg_canvas = "#111317"
+        bg_bar = "#16181E"
+        bg_card = "#1A1D24"
+        bg_input = "#1E222B"
+        border = "#2A2E3A"
+        btn_subtle = "#242936"
+        btn_hover = "#31384A"
 
-        header = ctk.CTkFrame(self, fg_color="#1E2333", corner_radius=0, height=58)
+        self.configure(fg_color=bg_canvas)
+
+        header = ctk.CTkFrame(self, fg_color=bg_bar, corner_radius=0, height=62)
         header.pack(fill="x", side="top")
         header.pack_propagate(False)
 
         ctk.CTkLabel(
             header,
-            text="Add New Download",
+            text=" STREAM + MULTI-SEG ",
+            font=ctk.CTkFont(size=10, weight="bold"),
+            fg_color="#2A1F42",
+            text_color="#C4B5FD",
+            corner_radius=6,
+        ).pack(side="right", padx=20, pady=18)
+
+        ctk.CTkLabel(
+            header,
+            text="+ Add New Download",
             font=ctk.CTkFont(family="Segoe UI", size=17, weight="bold"),
-            text_color="#FFFFFF",
-        ).pack(side="left", padx=20, pady=15)
+            text_color="#F8FAFC",
+        ).pack(side="left", padx=(20, 10), pady=15)
 
         ctk.CTkLabel(
             header,
             text="HTTP/HTTPS & Universal Stream Extractor",
-            font=ctk.CTkFont(family="Segoe UI", size=12),
-            text_color="#94A3B8",
-        ).pack(side="left", padx=5, pady=15)
+            font=ctk.CTkFont(family="Segoe UI", size=11),
+            text_color="#8E96A8",
+        ).pack(side="left", pady=15)
+
+        ctk.CTkFrame(self, fg_color=border, height=1, corner_radius=0).pack(fill="x", side="top")
 
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=24, pady=16)
@@ -85,8 +112,9 @@ class AddDownloadDialog(ctk.CTkToplevel):
             url_row,
             placeholder_text="Paste http:// or https:// link (YouTube, HLS, ZIP, ISO, MP4...)",
             height=36,
-            fg_color="#1E2333",
-            border_color="#334155",
+            corner_radius=8,
+            fg_color=bg_input,
+            border_color=border,
             text_color="#F8FAFC",
             font=ctk.CTkFont(size=12),
         )
@@ -106,17 +134,25 @@ class AddDownloadDialog(ctk.CTkToplevel):
         self.probe_btn = ctk.CTkButton(
             url_row,
             text="Inspect",
-            width=85,
+            width=88,
             height=36,
-            fg_color="#4F46E5",
-            hover_color="#4338CA",
+            corner_radius=8,
+            fg_color="#6366F1",
+            hover_color="#4F46E5",
             font=ctk.CTkFont(size=12, weight="bold"),
             command=self._on_probe_click,
         )
         self.probe_btn.pack(side="right")
 
         # 2. Info Box
-        self.info_box = ctk.CTkFrame(body, fg_color="#1E2333", corner_radius=8, height=68)
+        self.info_box = ctk.CTkFrame(
+            body,
+            fg_color=bg_card,
+            corner_radius=10,
+            border_width=1,
+            border_color=border,
+            height=68,
+        )
         self.info_box.pack(fill="x", pady=(0, 12))
         self.info_box.pack_propagate(False)
 
@@ -124,7 +160,7 @@ class AddDownloadDialog(ctk.CTkToplevel):
             self.info_box,
             text="Ready. Click 'Inspect' to probe streams or 'Start Download' directly.",
             font=ctk.CTkFont(size=12),
-            text_color="#94A3B8",
+            text_color="#8E96A8",
             wraplength=570,
             justify="left",
         )
@@ -142,8 +178,9 @@ class AddDownloadDialog(ctk.CTkToplevel):
             fname_col,
             placeholder_text="Auto-detected from URL/headers",
             height=34,
-            fg_color="#1E2333",
-            border_color="#334155",
+            corner_radius=8,
+            fg_color=bg_input,
+            border_color=border,
             text_color="#F8FAFC",
             font=ctk.CTkFont(size=12),
         )
@@ -158,9 +195,9 @@ class AddDownloadDialog(ctk.CTkToplevel):
             fmt_col,
             values=["Best Available (Auto)"],
             height=34,
-            fg_color="#1E2333",
-            button_color="#334155",
-            button_hover_color="#475569",
+            fg_color=bg_input,
+            button_color=btn_subtle,
+            button_hover_color=btn_hover,
             text_color="#F8FAFC",
             font=ctk.CTkFont(size=12),
         )
@@ -176,8 +213,9 @@ class AddDownloadDialog(ctk.CTkToplevel):
         self.folder_entry = ctk.CTkEntry(
             folder_row,
             height=34,
-            fg_color="#1E2333",
-            border_color="#334155",
+            corner_radius=8,
+            fg_color=bg_input,
+            border_color=border,
             text_color="#F8FAFC",
             font=ctk.CTkFont(size=11),
         )
@@ -187,10 +225,11 @@ class AddDownloadDialog(ctk.CTkToplevel):
         ctk.CTkButton(
             folder_row,
             text="Browse...",
-            width=85,
+            width=88,
             height=34,
-            fg_color="#334155",
-            hover_color="#475569",
+            corner_radius=8,
+            fg_color=btn_subtle,
+            hover_color=btn_hover,
             command=self._on_browse_click,
         ).pack(side="right")
 
@@ -198,29 +237,29 @@ class AddDownloadDialog(ctk.CTkToplevel):
         opts_row = ctk.CTkFrame(body, fg_color="transparent")
         opts_row.pack(fill="x", pady=(0, 8))
 
-        ctk.CTkLabel(opts_row, text="Connections:", font=ctk.CTkFont(size=12), text_color="#94A3B8").pack(side="left", padx=(0, 8))
+        ctk.CTkLabel(opts_row, text="Connections:", font=ctk.CTkFont(size=12), text_color="#8E96A8").pack(side="left", padx=(0, 8))
 
         self.conn_slider = ctk.CTkSegmentedButton(
             opts_row,
             values=["1", "4", "8", "16"],
             height=28,
-            selected_color="#4F46E5",
-            selected_hover_color="#4338CA",
-            fg_color="#1E2333",
-            unselected_color="#1E2333",
+            selected_color="#6366F1",
+            selected_hover_color="#4F46E5",
+            fg_color=bg_input,
+            unselected_color=bg_input,
             text_color="#F8FAFC",
         )
         self.conn_slider.set("4")
         self.conn_slider.pack(side="left", padx=(0, 18))
 
-        ctk.CTkLabel(opts_row, text="Queue:", font=ctk.CTkFont(size=12), text_color="#94A3B8").pack(side="left", padx=(0, 8))
+        ctk.CTkLabel(opts_row, text="Queue:", font=ctk.CTkFont(size=12), text_color="#8E96A8").pack(side="left", padx=(0, 8))
         self.queue_menu = ctk.CTkOptionMenu(
             opts_row,
             values=self.queue_names,
             height=28,
-            fg_color="#1E2333",
-            button_color="#334155",
-            button_hover_color="#475569",
+            fg_color=bg_input,
+            button_color=btn_subtle,
+            button_hover_color=btn_hover,
             text_color="#F8FAFC",
             font=ctk.CTkFont(size=11),
         )
@@ -228,7 +267,8 @@ class AddDownloadDialog(ctk.CTkToplevel):
         self.queue_menu.pack(side="left", fill="x", expand=True)
 
         # Bottom Actions
-        actions_row = ctk.CTkFrame(self, fg_color="#1E2333", corner_radius=0, height=62)
+        ctk.CTkFrame(self, fg_color=border, height=1, corner_radius=0).pack(fill="x", side="bottom")
+        actions_row = ctk.CTkFrame(self, fg_color=bg_bar, corner_radius=0, height=62)
         actions_row.pack(fill="x", side="bottom")
         actions_row.pack_propagate(False)
 
@@ -237,21 +277,23 @@ class AddDownloadDialog(ctk.CTkToplevel):
             text="Cancel",
             width=90,
             height=36,
+            corner_radius=8,
             fg_color="transparent",
             border_width=1,
-            border_color="#475569",
+            border_color=border,
             text_color="#E2E8F0",
-            hover_color="#334155",
+            hover_color=btn_subtle,
             command=self._on_close,
         ).pack(side="right", padx=(10, 20), pady=13)
 
         ctk.CTkButton(
             actions_row,
-            text="Start Download",
-            width=145,
+            text="▶ Start Download",
+            width=150,
             height=36,
-            fg_color="#059669",
-            hover_color="#047857",
+            corner_radius=8,
+            fg_color="#10B981",
+            hover_color="#059669",
             font=ctk.CTkFont(size=12, weight="bold"),
             command=self._on_start_click,
         ).pack(side="right", pady=13)

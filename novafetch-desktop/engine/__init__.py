@@ -20,7 +20,7 @@ def get_version() -> str:
                         return v
             except OSError:
                 pass
-    return "1.1.0"
+    return "1.1.1"
 
 
 __version__ = get_version()

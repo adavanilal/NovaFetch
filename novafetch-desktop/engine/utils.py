@@ -7,6 +7,7 @@ unique path resolution, hashing, and thread-safe rate limiting.
 
 import os
 import re
+import sys
 import time
 import hashlib
 import threading
@@ -133,6 +134,20 @@ def get_default_downloads_folder() -> str:
     if not os.path.exists(downloads):
         os.makedirs(downloads, exist_ok=True)
     return downloads
+
+
+def get_asset_path(filename: str) -> Optional[str]:
+    """Resolve a bundled desktop asset path from source or PyInstaller _MEIPASS."""
+    candidates = []
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        candidates.append(os.path.join(sys._MEIPASS, "assets", filename))
+    candidates.append(
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", filename))
+    )
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return None
 
 
 class RateLimiter:

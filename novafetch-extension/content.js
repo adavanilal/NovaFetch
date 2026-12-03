@@ -17,60 +17,117 @@ const STYLE_ID    = "novafetch-content-styles";
 let detectedMedia = [];
 let panelVisible  = false;
 let currentAnchor = null;
+let bypassKeyHeld = false;
+let userDraggedPos = null; // { left, top } once user drags bar
+let isDraggingBar = false;
+let suppressNextClick = false;
+
+function isContextValid() {
+  try {
+    return Boolean(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id);
+  } catch {
+    return false;
+  }
+}
+
+function safeSendMessage(message, callback) {
+  if (!isContextValid()) {
+    if (callback) callback(null);
+    return;
+  }
+  try {
+    if (callback) {
+      chrome.runtime.sendMessage(message, (resp) => {
+        if (chrome.runtime.lastError) {
+          callback(null);
+        } else {
+          callback(resp);
+        }
+      });
+    } else {
+      const maybePromise = chrome.runtime.sendMessage(message);
+      if (maybePromise && typeof maybePromise.catch === "function") {
+        maybePromise.catch(() => {});
+      }
+    }
+  } catch {
+    if (callback) callback(null);
+  }
+}
 
 const CSS = `
   #novafetch-floating-bar {
-    position: absolute;
+    position: fixed;
     z-index: 2147483647;
     top: 14px;
-    right: 14px;
+    left: 14px;
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 7px 14px;
-    background: linear-gradient(135deg, rgba(79, 70, 229, 0.95), rgba(124, 58, 237, 0.95));
-    border: 1px solid rgba(255, 255, 255, 0.25);
+    padding: 7px 14px 7px 11px;
+    background: linear-gradient(135deg, rgba(17, 19, 23, 0.94), rgba(29, 34, 51, 0.94));
+    border: 1px solid rgba(129, 140, 248, 0.45);
     border-radius: 20px;
-    color: #ffffff;
+    color: #f8fafc;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 12px;
     font-weight: 600;
-    cursor: pointer;
-    box-shadow: 0 4px 18px rgba(79, 70, 229, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
-    backdrop-filter: blur(8px);
+    cursor: grab;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), 0 0 18px rgba(99, 102, 241, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(10px);
     user-select: none;
-    transition: all 0.2s ease;
-    opacity: 0.92;
+    touch-action: none;
+    transition: opacity 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    opacity: 0.95;
   }
   #novafetch-floating-bar:hover {
     opacity: 1;
-    transform: translateY(-1px);
-    box-shadow: 0 6px 22px rgba(79, 70, 229, 0.65);
+    border-color: rgba(56, 189, 248, 0.7);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.65), 0 0 22px rgba(56, 189, 248, 0.45);
+  }
+  #novafetch-floating-bar.nf-dragging {
+    cursor: grabbing !important;
+    transition: none !important;
+    opacity: 1 !important;
+    border-color: rgba(16, 185, 129, 0.75);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7), 0 0 24px rgba(99, 102, 241, 0.65);
+  }
+  #novafetch-floating-bar .nf-grip {
+    color: #8e96a8;
+    font-size: 11px;
+    letter-spacing: -1px;
+    padding-right: 2px;
+    cursor: grab;
   }
   #novafetch-floating-bar .nf-icon {
     font-size: 14px;
+    color: #38bdf8;
   }
   #novafetch-floating-bar .nf-count {
-    background: rgba(255, 255, 255, 0.28);
-    padding: 1px 7px;
+    background: #DCE7F5;
+    color: #111317;
+    padding: 1px 8px;
     border-radius: 10px;
     font-size: 11px;
+    font-weight: 700;
   }
 
   /* Dropdown Panel */
   #novafetch-media-panel {
-    position: absolute;
+    position: fixed;
     z-index: 2147483647;
-    top: 50px;
-    right: 14px;
-    width: 420px;
-    max-height: 420px;
+    top: 56px;
+    left: 14px;
+    width: 424px;
+    max-width: calc(100vw - 16px);
+    max-height: 430px;
     overflow-y: auto;
-    background: #0f121d;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 12px;
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.8), 0 2px 8px rgba(79, 70, 229, 0.3);
-    color: #e2e8f0;
+    background: #141720;
+    border: 1px solid #2A2E3A;
+    border-top: 2px solid #6366F1;
+    border-radius: 14px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85), 0 0 24px rgba(99, 102, 241, 0.2);
+    color: #f8fafc;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 12px;
     padding: 12px;
@@ -90,9 +147,9 @@ const CSS = `
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-bottom: 8px;
-    margin-bottom: 8px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding-bottom: 9px;
+    margin-bottom: 9px;
+    border-bottom: 1px solid #2A2E3A;
   }
   .nf-panel-title {
     font-weight: 700;
@@ -100,40 +157,40 @@ const CSS = `
     font-size: 13px;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
   }
   .nf-panel-close {
     background: transparent;
     border: none;
-    color: #94a3b8;
+    color: #8e96a8;
     font-size: 16px;
     cursor: pointer;
-    padding: 2px 6px;
-    border-radius: 4px;
+    padding: 2px 7px;
+    border-radius: 6px;
   }
   .nf-panel-close:hover {
     color: #fff;
-    background: rgba(255, 255, 255, 0.1);
+    background: #242936;
   }
 
   .nf-media-list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 7px;
   }
   .nf-media-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 10px;
-    background: #181d2e;
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    border-radius: 8px;
-    transition: background 0.15s;
+    padding: 9px 11px;
+    background: #1A1D24;
+    border: 1px solid #2A2E3A;
+    border-radius: 10px;
+    transition: background 0.15s, border-color 0.15s;
   }
   .nf-media-item:hover {
-    background: #20273d;
-    border-color: rgba(99, 102, 241, 0.4);
+    background: #212530;
+    border-color: rgba(99, 102, 241, 0.5);
   }
   .nf-item-info {
     display: flex;
@@ -151,36 +208,36 @@ const CSS = `
   }
   .nf-item-sub {
     font-size: 10px;
-    color: #94a3b8;
+    color: #8e96a8;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .nf-item-badge {
-    padding: 1px 6px;
-    background: rgba(99, 102, 241, 0.2);
-    border: 1px solid rgba(99, 102, 241, 0.4);
-    border-radius: 4px;
-    color: #a5b4fc;
+    padding: 2px 6px;
+    background: #2A1F42;
+    border: 1px solid rgba(196, 181, 253, 0.35);
+    border-radius: 5px;
+    color: #C4B5FD;
     font-size: 9px;
     font-weight: 700;
   }
   .nf-item-badge.vtt {
-    background: rgba(52, 211, 153, 0.2);
-    border-color: rgba(52, 211, 153, 0.4);
-    color: #6ee7b7;
+    background: #152F27;
+    border-color: rgba(110, 231, 183, 0.35);
+    color: #6EE7B7;
   }
   .nf-item-badge.audio {
-    background: rgba(245, 158, 11, 0.2);
-    border-color: rgba(245, 158, 11, 0.4);
-    color: #fcd34d;
+    background: #332614;
+    border-color: rgba(252, 211, 77, 0.35);
+    color: #FCD34D;
   }
   .nf-dl-btn {
-    background: #4f46e5;
+    background: #6366F1;
     border: none;
     color: #fff;
     padding: 6px 12px;
-    border-radius: 6px;
+    border-radius: 7px;
     font-size: 11px;
     font-weight: 600;
     cursor: pointer;
@@ -188,10 +245,10 @@ const CSS = `
     white-space: nowrap;
   }
   .nf-dl-btn:hover {
-    background: #4338ca;
+    background: #4F46E5;
   }
   .nf-dl-btn.nf-done {
-    background: #10b981;
+    background: #10B981;
     pointer-events: none;
   }
 `;
@@ -328,7 +385,7 @@ function syncRealTitleWithBackground() {
   const t = extractBestPageTitle();
   if (t && !isGenericTitle(t) && t !== lastSyncedTitle) {
     lastSyncedTitle = t;
-    chrome.runtime.sendMessage({ action: "set_tab_title", title: t }).catch(() => {});
+    safeSendMessage({ action: "set_tab_title", title: t });
     for (const m of detectedMedia) {
       if (
         !m.suggestedFilename ||
@@ -346,26 +403,85 @@ function syncRealTitleWithBackground() {
   }
 }
 
-function findVideoContainer() {
-  // Check YouTube
-  const yt = document.querySelector("#movie_player, .html5-video-player, ytd-player");
-  if (yt) return yt;
-
-  // Check any video element
-  const video = document.querySelector("video");
-  if (video) {
-    let p = video.parentElement;
-    for (let i = 0; i < 5 && p; i++) {
-      const rect = p.getBoundingClientRect();
-      if (rect.width > 280 && rect.height > 160) {
-        return p;
-      }
-      p = p.parentElement;
-    }
-    return video.parentElement || document.body;
+function isRealVideoElement(el) {
+  if (!el) return false;
+  const style = window.getComputedStyle(el);
+  if (style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity || "1") <= 0) {
+    return false;
   }
+  const rect = el.getBoundingClientRect();
+  if (rect.width < 260 || rect.height < 150) {
+    return false;
+  }
+  // Ignore silent looping UI thumbnails / hero backgrounds (e.g. Dribbble shot previews, GIF-style loops)
+  if (el.tagName === "VIDEO" && el.muted && el.loop && !el.controls) {
+    return false;
+  }
+  return true;
+}
 
-  return document.body;
+function findVisibleVideoRect() {
+  let bestRect = null;
+  let bestArea = 0;
+
+  const candidates = [];
+  if (location.hostname.includes("youtube.com")) {
+    const yt = document.querySelector("#movie_player, .html5-video-player");
+    if (yt) candidates.push(yt);
+  }
+  document.querySelectorAll("video").forEach((v) => candidates.push(v));
+
+  for (const el of candidates) {
+    if (!isRealVideoElement(el)) continue;
+    const r = el.getBoundingClientRect();
+    // Skip videos completely scrolled off-screen unless user pinned bar
+    if (!userDraggedPos && (r.bottom < 24 || r.top > window.innerHeight - 24 || r.right < 24 || r.left > window.innerWidth - 24)) {
+      continue;
+    }
+    const area = r.width * r.height;
+    if (area > bestArea) {
+      bestArea = area;
+      bestRect = r;
+    }
+  }
+  return bestRect;
+}
+
+function hasAnyVideoOnPage() {
+  if (location.hostname.includes("youtube.com") && isRealVideoElement(document.querySelector("#movie_player, .html5-video-player"))) {
+    return true;
+  }
+  const videos = document.querySelectorAll("video");
+  for (const v of videos) {
+    if (isRealVideoElement(v)) return true;
+  }
+  return false;
+}
+
+function scanDirectDomVideos() {
+  const title = extractBestPageTitle() || cleanTitle(document.title) || "Video";
+  let added = false;
+  document.querySelectorAll("video").forEach((v) => {
+    if (!isRealVideoElement(v)) return;
+    const src = v.currentSrc || v.src || v.querySelector("source")?.src || "";
+    if (!src || !src.startsWith("http")) return;
+    if (detectedMedia.some((m) => m.url === src)) return;
+    const extMatch = src.split("?")[0].match(/\.(mp4|webm|mkv|m3u8|mpd)$/i);
+    const fmt = extMatch ? extMatch[1].toLowerCase() : "mp4";
+    detectedMedia.push({
+      id: "dom-vid-" + Math.random().toString(36).slice(2, 9),
+      url: src,
+      type: "video",
+      format: fmt,
+      quality: fmt.toUpperCase(),
+      label: `🎬 Video (${fmt.toUpperCase()})`,
+      itag: fmt,
+      referrer: location.href,
+      suggestedFilename: `${title}.${fmt === "m3u8" || fmt === "mpd" ? "mp4" : fmt}`,
+    });
+    added = true;
+  });
+  return added;
 }
 
 // ── YouTube Native Format Extraction ──────────────────────────────────────────
@@ -474,32 +590,205 @@ function extractYouTubeFormats() {
 
 // ── Floating Button & Dropdown Rendering ──────────────────────────────────────
 
-function renderFloatingBar(container) {
+function createLogoSvg(sizePx = 16) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", String(sizePx));
+  svg.setAttribute("height", String(sizePx));
+  svg.setAttribute("viewBox", "0 0 1024 1024");
+  svg.style.display = "block";
+  svg.style.flexShrink = "0";
+
+  const bg = document.createElementNS(ns, "rect");
+  bg.setAttribute("x", "48");
+  bg.setAttribute("y", "48");
+  bg.setAttribute("width", "928");
+  bg.setAttribute("height", "928");
+  bg.setAttribute("rx", "220");
+  bg.setAttribute("fill", "#4F46E5");
+
+  const arrow = document.createElementNS(ns, "polygon");
+  arrow.setAttribute("points", "438,188 586,188 586,438 736,438 512,700 288,438 438,438");
+  arrow.setAttribute("fill", "#FFFFFF");
+
+  const bolt = document.createElementNS(ns, "polygon");
+  bolt.setAttribute("points", "542,212 456,376 518,376 476,520 572,342 510,342");
+  bolt.setAttribute("fill", "#22D3EE");
+
+  const tray = document.createElementNS(ns, "rect");
+  tray.setAttribute("x", "268");
+  tray.setAttribute("y", "748");
+  tray.setAttribute("width", "488");
+  tray.setAttribute("height", "78");
+  tray.setAttribute("rx", "39");
+  tray.setAttribute("fill", "#22D3EE");
+
+  svg.appendChild(bg);
+  svg.appendChild(arrow);
+  svg.appendChild(bolt);
+  svg.appendChild(tray);
+  return svg;
+}
+
+function clampBarPosition(left, top, bar) {
+  const bw = bar.offsetWidth || 210;
+  const bh = bar.offsetHeight || 34;
+  const maxLeft = Math.max(6, window.innerWidth - bw - 6);
+  const maxTop = Math.max(6, window.innerHeight - bh - 6);
+  return {
+    left: Math.min(maxLeft, Math.max(6, left)),
+    top: Math.min(maxTop, Math.max(6, top)),
+  };
+}
+
+function positionFloatingUI(videoRect) {
+  const bar = document.getElementById(BUTTON_ID);
+  if (!bar) return;
+
+  const bw = bar.offsetWidth || 210;
+  let targetLeft;
+  let targetTop;
+
+  if (userDraggedPos) {
+    const clamped = clampBarPosition(userDraggedPos.left, userDraggedPos.top, bar);
+    userDraggedPos = clamped;
+    targetLeft = clamped.left;
+    targetTop = clamped.top;
+  } else if (videoRect) {
+    const rawLeft = videoRect.right - bw - 14;
+    const rawTop = videoRect.top + 12;
+    const clamped = clampBarPosition(rawLeft, rawTop, bar);
+    targetLeft = clamped.left;
+    targetTop = clamped.top;
+  } else {
+    return;
+  }
+
+  bar.style.setProperty("left", `${Math.round(targetLeft)}px`, "important");
+  bar.style.setProperty("top", `${Math.round(targetTop)}px`, "important");
+  bar.style.setProperty("right", "auto", "important");
+
+  positionPanelRelativeToBar();
+}
+
+function positionPanelRelativeToBar() {
+  const bar = document.getElementById(BUTTON_ID);
+  const panel = document.getElementById(PANEL_ID);
+  if (!bar || !panel) return;
+
+  const br = bar.getBoundingClientRect();
+  const pw = Math.min(420, window.innerWidth - 16);
+  const ph = panel.offsetHeight || 260;
+
+  let left = br.right - pw;
+  left = Math.min(window.innerWidth - pw - 8, Math.max(8, left));
+
+  let top = br.bottom + 8;
+  if (top + ph > window.innerHeight - 8 && br.top - ph - 8 >= 8) {
+    top = br.top - ph - 8;
+  } else {
+    top = Math.min(window.innerHeight - 80, Math.max(8, top));
+  }
+
+  panel.style.setProperty("left", `${Math.round(left)}px`, "important");
+  panel.style.setProperty("top", `${Math.round(top)}px`, "important");
+  panel.style.setProperty("right", "auto", "important");
+}
+
+function renderFloatingBar(videoRect) {
   injectStyles();
+  const mountRoot = document.body || document.documentElement;
   let bar = document.getElementById(BUTTON_ID);
   if (!bar) {
     bar = document.createElement("div");
     bar.id = BUTTON_ID;
-    bar.innerHTML = `
-      <span class="nf-icon">⚡</span>
-      <span class="nf-text">Download Video / Media</span>
-      <span class="nf-count" id="nf-count-badge">0</span>
-    `;
+    bar.title = "Drag anywhere on screen • Double-click to reset to video";
+
+    const grip = document.createElement("span");
+    grip.className = "nf-grip";
+    grip.textContent = "⋮⋮";
+
+    const iconWrap = document.createElement("span");
+    iconWrap.className = "nf-icon";
+    iconWrap.appendChild(createLogoSvg(16));
+
+    const textSpan = document.createElement("span");
+    textSpan.className = "nf-text";
+    textSpan.textContent = "Download Video / Media";
+
+    const countSpan = document.createElement("span");
+    countSpan.className = "nf-count";
+    countSpan.id = "nf-count-badge";
+    countSpan.textContent = "0";
+
+    bar.appendChild(grip);
+    bar.appendChild(iconWrap);
+    bar.appendChild(textSpan);
+    bar.appendChild(countSpan);
+
+    // Drag anywhere across viewport (window-level tracking so fast mouse moves never drop)
+    let startX = 0;
+    let startY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+
+    bar.addEventListener("dragstart", (e) => e.preventDefault());
+
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      isDraggingBar = true;
+      suppressNextClick = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      const r = bar.getBoundingClientRect();
+      origLeft = r.left;
+      origTop = r.top;
+    });
+
+    const onPointerMove = (e) => {
+      if (!isDraggingBar) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!suppressNextClick && Math.hypot(dx, dy) > 4) {
+        suppressNextClick = true;
+        bar.classList.add("nf-dragging");
+      }
+      if (suppressNextClick) {
+        userDraggedPos = clampBarPosition(origLeft + dx, origTop + dy, bar);
+        positionFloatingUI(null);
+      }
+    };
+
+    const endDrag = () => {
+      if (!isDraggingBar) return;
+      isDraggingBar = false;
+      bar.classList.remove("nf-dragging");
+    };
+
+    window.addEventListener("pointermove", onPointerMove, { capture: true });
+    window.addEventListener("pointerup", endDrag, { capture: true });
+    window.addEventListener("pointercancel", endDrag, { capture: true });
+
+    bar.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      userDraggedPos = null;
+      const rect = findVisibleVideoRect();
+      if (rect) positionFloatingUI(rect);
+    });
+
     bar.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
       togglePanel();
     });
   }
 
-  if (container !== document.body) {
-    const pos = window.getComputedStyle(container).position;
-    if (!pos || pos === "static") {
-      container.style.position = "relative";
-    }
-  }
-
-  if (bar.parentElement !== container) {
-    container.appendChild(bar);
+  if (bar.parentElement !== mountRoot) {
+    mountRoot.appendChild(bar);
   }
 
   const badge = document.getElementById("nf-count-badge");
@@ -507,10 +796,12 @@ function renderFloatingBar(container) {
     badge.textContent = String(detectedMedia.length);
   }
 
-  currentAnchor = container;
+  positionFloatingUI(videoRect);
+  currentAnchor = mountRoot;
 }
 
-function renderPanel(container) {
+function renderPanel() {
+  const mountRoot = document.body || document.documentElement;
   let panel = document.getElementById(PANEL_ID);
   if (!panel) {
     panel = document.createElement("div");
@@ -522,8 +813,8 @@ function renderPanel(container) {
     });
   }
 
-  if (panel.parentElement !== container) {
-    container.appendChild(panel);
+  if (panel.parentElement !== mountRoot) {
+    mountRoot.appendChild(panel);
   }
 
   panel.textContent = "";
@@ -533,7 +824,10 @@ function renderPanel(container) {
 
   const titleEl = document.createElement("div");
   titleEl.className = "nf-panel-title";
-  titleEl.textContent = `⚡ NovaFetch Streams (${detectedMedia.length})`;
+  titleEl.appendChild(createLogoSvg(18));
+  const titleText = document.createElement("span");
+  titleText.textContent = `NovaFetch Streams (${detectedMedia.length})`;
+  titleEl.appendChild(titleText);
 
   const closeBtn = document.createElement("button");
   closeBtn.className = "nf-panel-close";
@@ -607,7 +901,7 @@ function renderPanel(container) {
         btn.textContent = "Sending…";
         btn.disabled = true;
 
-        chrome.runtime.sendMessage(
+        safeSendMessage(
           {
             action: "download_media_item",
             url: m.url,
@@ -636,12 +930,22 @@ function renderPanel(container) {
   panel.appendChild(listEl);
 }
 
+function hideMediaUI() {
+  const bar = document.getElementById(BUTTON_ID);
+  if (bar) bar.remove();
+  const panel = document.getElementById(PANEL_ID);
+  if (panel) panel.remove();
+  panelVisible = false;
+  currentAnchor = null;
+}
+
 function togglePanel() {
   panelVisible = !panelVisible;
   const panel = document.getElementById(PANEL_ID);
   if (panel) {
     if (panelVisible) {
       panel.classList.add("nf-open");
+      positionPanelRelativeToBar();
     } else {
       panel.classList.remove("nf-open");
     }
@@ -657,12 +961,54 @@ function closePanel() {
 }
 
 function updateMediaUI() {
-  const container = findVideoContainer();
-  if (container) {
-    renderFloatingBar(container);
-    renderPanel(container);
+  if (!hasAnyVideoOnPage()) {
+    hideMediaUI();
+    return;
+  }
+  scanDirectDomVideos();
+  if (detectedMedia.length === 0) {
+    hideMediaUI();
+    return;
+  }
+  const videoRect = findVisibleVideoRect();
+  if (!videoRect && !userDraggedPos) {
+    hideMediaUI();
+    return;
+  }
+  renderFloatingBar(videoRect);
+  renderPanel();
+  if (panelVisible) {
+    const panel = document.getElementById(PANEL_ID);
+    if (panel) panel.classList.add("nf-open");
+    positionPanelRelativeToBar();
   }
 }
+
+let scrollRafPending = false;
+function schedulePositionSync() {
+  if (scrollRafPending || isDraggingBar) return;
+  scrollRafPending = true;
+  requestAnimationFrame(() => {
+    scrollRafPending = false;
+    if (detectedMedia.length === 0 || !hasAnyVideoOnPage()) {
+      hideMediaUI();
+      return;
+    }
+    const videoRect = findVisibleVideoRect();
+    if (!videoRect && !userDraggedPos) {
+      hideMediaUI();
+      return;
+    }
+    if (document.getElementById(BUTTON_ID)) {
+      positionFloatingUI(videoRect);
+    } else {
+      updateMediaUI();
+    }
+  });
+}
+
+window.addEventListener("scroll", schedulePositionSync, { passive: true, capture: true });
+window.addEventListener("resize", schedulePositionSync, { passive: true });
 
 function checkYouTubeStreams() {
   if (location.hostname.includes("youtube.com")) {
@@ -681,10 +1027,10 @@ function checkYouTubeStreams() {
       updateMediaUI();
 
       // Register with background.js so popup also gets them
-      chrome.runtime.sendMessage({
+      safeSendMessage({
         action: "register_page_streams",
         streams: ytStreams,
-      }).catch(() => {});
+      });
     }
   }
 }
@@ -743,19 +1089,24 @@ function collectPageLinks() {
 
 // Track Alt/Delete hold to let user bypass passive download capture
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Alt" || e.key === "Delete") {
-    chrome.runtime.sendMessage({ action: "set_bypass_key", active: true }).catch(() => {});
+  if ((e.key === "Alt" || e.key === "Delete") && !bypassKeyHeld) {
+    bypassKeyHeld = true;
+    safeSendMessage({ action: "set_bypass_key", active: true });
   }
 }, true);
 
 window.addEventListener("keyup", (e) => {
-  if (e.key === "Alt" || e.key === "Delete") {
-    chrome.runtime.sendMessage({ action: "set_bypass_key", active: false }).catch(() => {});
+  if ((e.key === "Alt" || e.key === "Delete") && bypassKeyHeld) {
+    bypassKeyHeld = false;
+    safeSendMessage({ action: "set_bypass_key", active: false });
   }
 }, true);
 
 window.addEventListener("blur", () => {
-  chrome.runtime.sendMessage({ action: "set_bypass_key", active: false }).catch(() => {});
+  if (bypassKeyHeld) {
+    bypassKeyHeld = false;
+    safeSendMessage({ action: "set_bypass_key", active: false });
+  }
 });
 
 // ── Listen for Detected Media & Page Title Requests ───────────────────────────
@@ -798,7 +1149,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // Initial load check
-chrome.runtime.sendMessage({ action: "get_tab_media" }, (resp) => {
+safeSendMessage({ action: "get_tab_media" }, (resp) => {
   if (resp?.ok && Array.isArray(resp.mediaList) && resp.mediaList.length > 0) {
     const bestTitle = extractBestPageTitle();
     detectedMedia = resp.mediaList;
@@ -832,10 +1183,10 @@ function handleSpaNavigation() {
     updateMediaUI();
 
     // Notify background.js to reset cached media and title for this tab
-    chrome.runtime.sendMessage({
+    safeSendMessage({
       action: "tab_navigated",
       newUrl: currentHref,
-    }).catch(() => {});
+    });
 
     setTimeout(syncRealTitleWithBackground, 400);
     setTimeout(syncRealTitleWithBackground, 1000);
@@ -862,6 +1213,11 @@ window.addEventListener("popstate", handleSpaNavigation);
 // Watch DOM for dynamic video player insertions and SPA navigation (debounced)
 let domDebounceTimer = null;
 const domObserver = new MutationObserver((mutations) => {
+  if (!isContextValid()) {
+    if (domDebounceTimer) clearTimeout(domDebounceTimer);
+    domObserver.disconnect();
+    return;
+  }
   handleSpaNavigation();
 
   // If mutations are exclusively within NovaFetch UI elements, ignore
@@ -872,9 +1228,13 @@ const domObserver = new MutationObserver((mutations) => {
 
   if (domDebounceTimer) clearTimeout(domDebounceTimer);
   domDebounceTimer = setTimeout(() => {
+    if (!isContextValid()) {
+      domObserver.disconnect();
+      return;
+    }
     syncRealTitleWithBackground();
-    if (document.querySelector("video, #movie_player, .html5-video-player")) {
-      updateMediaUI();
+    updateMediaUI();
+    if (hasAnyVideoOnPage()) {
       checkYouTubeStreams();
     }
   }, 500);

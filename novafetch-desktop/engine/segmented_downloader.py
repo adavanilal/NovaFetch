@@ -120,12 +120,21 @@ class SegmentedDownloader:
 
         self._fallback_single_stream = False
         self._expired_error: Optional[str] = None
+        self._fatal_error: Optional[str] = None
 
         self.downloaded_bytes = 0
         self.speed = 0.0
         self.eta = 0
         self._last_speed_time = time.time()
         self._last_speed_bytes = 0
+
+    def _is_unexpected_html(self, content_type: str) -> bool:
+        """Detect HTML error/landing/CAPTCHA pages when expecting a binary/media file."""
+        ct = (content_type or "").lower()
+        if "text/html" not in ct and "application/xhtml" not in ct:
+            return False
+        ext = os.path.splitext(self.save_path)[1].lower()
+        return ext not in ("", ".html", ".htm", ".xhtml", ".php", ".asp", ".aspx")
 
     def pause(self) -> None:
         self._pause_event.set()
@@ -244,6 +253,13 @@ class SegmentedDownloader:
                     headers = dict(r2.headers)
 
             lower_headers = {k.lower(): v for k, v in headers.items()}
+            if self._is_unexpected_html(lower_headers.get("content-type", "")):
+                if os.path.exists(self.meta_path) or os.path.exists(self.part_path):
+                    self._expired_error = "LINK_EXPIRED: Server returned HTML page instead of file (link expired)"
+                else:
+                    self._fatal_error = "Server returned an HTML page instead of the target file"
+                return
+
             self.etag = lower_headers.get("etag")
             self.last_modified = lower_headers.get("last-modified")
             cr = lower_headers.get("content-range", "")
@@ -286,6 +302,11 @@ class SegmentedDownloader:
                     self.completion_callback(self.task_id, False, self._expired_error)
                 return
 
+            if self._fatal_error:
+                if self.completion_callback:
+                    self.completion_callback(self.task_id, False, self._fatal_error)
+                return
+
             if self.is_stopped():
                 self._cleanup_temp_files()
                 if self.completion_callback:
@@ -300,7 +321,14 @@ class SegmentedDownloader:
             if self.accepts_ranges and self.file_size > 0 and self.num_connections > 1:
                 self._run_segmented()
 
-                if self._fallback_single_stream and not self.is_stopped() and not self.is_paused():
+                if (
+                    self._fallback_single_stream
+                    and self.downloaded_bytes == 0
+                    and not self._expired_error
+                    and not self._fatal_error
+                    and not self.is_stopped()
+                    and not self.is_paused()
+                ):
                     self._cleanup_temp_files()
                     with self._lock:
                         self.segments = []
@@ -323,6 +351,11 @@ class SegmentedDownloader:
                     self.completion_callback(self.task_id, False, self._expired_error)
                 return
 
+            if self._fatal_error:
+                if self.completion_callback:
+                    self.completion_callback(self.task_id, False, self._fatal_error)
+                return
+
             if self.is_paused():
                 self._save_checkpoint()
                 if self.completion_callback:
@@ -342,6 +375,17 @@ class SegmentedDownloader:
                     return
 
             if os.path.exists(self.part_path):
+                actual_size = os.path.getsize(self.part_path)
+                if self.file_size > 0 and actual_size != self.file_size:
+                    self._save_checkpoint()
+                    if self.completion_callback:
+                        self.completion_callback(
+                            self.task_id,
+                            False,
+                            f"File size mismatch: expected {self.file_size} bytes, got {actual_size} bytes",
+                        )
+                    return
+
                 os.makedirs(os.path.dirname(self.save_path), exist_ok=True)
                 target_path = get_unique_filepath(self.save_path)
                 shutil.move(self.part_path, target_path)
@@ -475,7 +519,22 @@ class SegmentedDownloader:
                     return False
 
                 if resp.status_code == 200:
-                    # Server ignored Range header; fall back safely to single-stream
+                    # Only fall back to single-stream before any bytes are downloaded and if not HTML
+                    if self._is_unexpected_html(resp.headers.get("Content-Type", "")):
+                        segment.status = "failed"
+                        segment.error = "Server returned HTML page (link expired)"
+                        self._expired_error = "LINK_EXPIRED: Server returned HTML page instead of file"
+                        self._abort_workers.set()
+                        return False
+                    with self._lock:
+                        already_started = self.downloaded_bytes > 0
+                    if already_started or os.path.exists(self.meta_path):
+                        segment.status = "failed"
+                        segment.error = "HTTP 200 mid-download (link expired)"
+                        self._expired_error = "LINK_EXPIRED: Server returned HTTP 200 mid-download"
+                        self._abort_workers.set()
+                        return False
+
                     segment.status = "failed"
                     segment.error = "Range ignored (HTTP 200)"
                     self._fallback_single_stream = True
@@ -485,6 +544,13 @@ class SegmentedDownloader:
                 if resp.status_code != 206:
                     segment.status = "failed"
                     segment.error = f"HTTP {resp.status_code}"
+                    return False
+
+                if self._is_unexpected_html(resp.headers.get("Content-Type", "")):
+                    segment.status = "failed"
+                    segment.error = "Server returned HTML page (link expired)"
+                    self._expired_error = "LINK_EXPIRED: Server returned HTML page instead of file"
+                    self._abort_workers.set()
                     return False
 
                 with open(self.part_path, "r+b") as f:
@@ -562,10 +628,24 @@ class SegmentedDownloader:
             if resp.status_code not in (200, 206):
                 raise RuntimeError(f"Server returned status {resp.status_code}")
 
-            if not self.file_size:
-                cl = resp.headers.get("Content-Length")
-                if cl and cl.isdigit():
-                    self.file_size = int(cl) + start_byte
+            if self._is_unexpected_html(resp.headers.get("Content-Type", "")):
+                if start_byte > 0 or os.path.exists(self.meta_path):
+                    self._expired_error = "LINK_EXPIRED: Server returned HTML page instead of file"
+                    raise RuntimeError(self._expired_error)
+                raise RuntimeError("Server returned an HTML page instead of the target file")
+
+            cl = resp.headers.get("Content-Length")
+            if cl and cl.isdigit():
+                expected_total = int(cl) + start_byte
+                if self.file_size > 0 and expected_total != self.file_size:
+                    if start_byte > 0 or os.path.exists(self.meta_path):
+                        self._expired_error = "LINK_EXPIRED: File size changed on server (link expired)"
+                        raise RuntimeError(self._expired_error)
+                    raise RuntimeError(
+                        f"Server Content-Length mismatch: expected {self.file_size}, got {expected_total}"
+                    )
+                if not self.file_size:
+                    self.file_size = expected_total
 
             with open(self.part_path, mode) as f:
                 for chunk in resp.iter_content(chunk_size=64 * 1024):
@@ -579,6 +659,11 @@ class SegmentedDownloader:
                         self.downloaded_bytes += chunk_len
                     self._apply_rate_limits(chunk_len)
                     self._emit_progress()
+
+            if self.file_size > 0 and self.downloaded_bytes != self.file_size:
+                raise RuntimeError(
+                    f"Incomplete download: received {self.downloaded_bytes} of {self.file_size} bytes"
+                )
 
     def _emit_progress(self, force: bool = False) -> None:
         now = time.time()

@@ -403,6 +403,15 @@ class DownloadManager:
                     os.remove(p)
                 except Exception:
                     pass
+        # Clean up any leftover .part/.novafetch staging files even if task was paused/errored
+        temp_dir = os.path.join(tempfile.gettempdir(), "NovaFetch_temp")
+        for suffix in (".part", ".novafetch", ".novafetch.tmp"):
+            tp = os.path.join(temp_dir, f"{task_id}{suffix}")
+            if os.path.exists(tp):
+                try:
+                    os.remove(tp)
+                except Exception:
+                    pass
         with self._lock:
             self._task_limiters.pop(task_id, None)
         self.storage.delete_task(task_id)
@@ -624,6 +633,10 @@ class DownloadManager:
                 if downloader:
                     if hasattr(downloader, "final_path") and downloader.final_path:
                         updates["save_path"] = downloader.final_path
+                        if os.path.exists(downloader.final_path):
+                            actual_bytes = os.path.getsize(downloader.final_path)
+                            updates["file_size"] = actual_bytes
+                            updates["downloaded_bytes"] = actual_bytes
                     if hasattr(downloader, "final_filename") and downloader.final_filename:
                         updates["filename"] = downloader.final_filename
                     if hasattr(downloader, "video_title") and downloader.video_title:

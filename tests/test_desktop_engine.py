@@ -55,6 +55,13 @@ class RangeHttpHandler(BaseHTTPRequestHandler):
             self.send_response(403)
             self.end_headers()
             return
+        if path == "/html-page":
+            body = b"<html><body>MediaFire landing page</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(len(MOCK_DATA)))
@@ -69,6 +76,15 @@ class RangeHttpHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        if path == "/html-page":
+            body = b"<html><body>MediaFire landing page</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         if path == "/ignore-range":
             # Always reply 200 OK even when Range header is sent
             self.send_response(200)
@@ -80,6 +96,15 @@ class RangeHttpHandler(BaseHTTPRequestHandler):
             return
 
         range_header = self.headers.get("Range")
+        if path == "/mid-download-html" and range_header and not range_header.startswith("bytes=0-"):
+            # Simulate CDN token expiring mid-download and returning 200 HTML page
+            body = b"<html><body>Expired link HTML</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path == "/fail-second-seg" and range_header and not range_header.startswith("bytes=0-"):
             self.send_response(500)
             self.end_headers()
@@ -408,6 +433,66 @@ class TestNovaFetchDesktopEngine(unittest.TestCase):
         finally:
             manager.shutdown()
             bridge.stop()
+
+    def test_09_mid_download_200_html_preserves_checkpoint(self):
+        """Mid-download 200 HTML response must NOT wipe .part or write HTML to .zip."""
+        url = f"http://127.0.0.1:{self.mock_port}/mid-download-html"
+        save_path = os.path.join(self.temp_dir, "archive.zip")
+        done_event = threading.Event()
+        result_holder = {}
+
+        dl = SegmentedDownloader(
+            task_id="seg-mid-html",
+            url=url,
+            save_path=save_path,
+            num_connections=4,
+            completion_callback=lambda tid, ok, err: (result_holder.update({"ok": ok, "err": err}), done_event.set()),
+        )
+        dl.start_async()
+        self.assertTrue(done_event.wait(timeout=5.0))
+        self.assertFalse(result_holder.get("ok"))
+        self.assertTrue(str(result_holder.get("err", "")).startswith("LINK_EXPIRED:"))
+        self.assertFalse(os.path.exists(save_path))
+        self.assertTrue(os.path.exists(dl.part_path))
+        self.assertTrue(os.path.exists(dl.meta_path))
+        dl._cleanup_temp_files()
+
+    def test_10_fresh_html_rejected_and_delete_cleans_temp(self):
+        """Fresh .zip returning text/html is rejected; manager.delete cleans orphan temp files."""
+        save_path = os.path.join(self.temp_dir, "bad.zip")
+        done_event = threading.Event()
+        result_holder = {}
+        dl = SegmentedDownloader(
+            task_id="seg-fresh-html",
+            url=f"http://127.0.0.1:{self.mock_port}/html-page",
+            save_path=save_path,
+            num_connections=4,
+            completion_callback=lambda tid, ok, err: (result_holder.update({"ok": ok, "err": err}), done_event.set()),
+        )
+        dl.start_async()
+        self.assertTrue(done_event.wait(timeout=5.0))
+        self.assertFalse(result_holder.get("ok"))
+        self.assertIn("HTML", result_holder.get("err", ""))
+        self.assertFalse(os.path.exists(save_path))
+
+        # Verify manager.delete removes orphan temp files for paused task
+        manager = DownloadManager(downloads_folder=self.temp_dir, db_path=self.db_path)
+        try:
+            tid = manager.enqueue(url=f"http://127.0.0.1:{self.mock_port}/paused.zip", filename="paused.zip")
+            manager.pause(tid)
+            temp_dir = os.path.join(tempfile.gettempdir(), "NovaFetch_temp")
+            os.makedirs(temp_dir, exist_ok=True)
+            orphan_part = os.path.join(temp_dir, f"{tid}.part")
+            orphan_meta = os.path.join(temp_dir, f"{tid}.novafetch")
+            with open(orphan_part, "wb") as f:
+                f.write(b"1234")
+            with open(orphan_meta, "w", encoding="utf-8") as f:
+                f.write("{}")
+            manager.delete(tid)
+            self.assertFalse(os.path.exists(orphan_part))
+            self.assertFalse(os.path.exists(orphan_meta))
+        finally:
+            manager.shutdown()
 
 
 if __name__ == "__main__":
