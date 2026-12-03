@@ -1387,7 +1387,7 @@ class NovaFetchApp(ctk.CTk):
         ).pack(anchor="w")
         ctk.CTkLabel(
             hero_text,
-            text="Cinematic download workspace — dynamic work-stealing segments, HLS/stream capture & smart queues.",
+            text="Dynamic work-stealing segments, HLS stream capture & smart queues.",
             font=ctk.CTkFont(size=11),
             text_color=THEME["text_muted"],
             anchor="w",

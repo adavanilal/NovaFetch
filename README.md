@@ -10,6 +10,14 @@
 
 ---
 
+## 📸 Showcase
+
+![NovaFetch Desktop Command Center](docs/screenshots/desktop-showcase.png)
+
+![NovaFetch Chrome & Edge Extension Showcase](docs/screenshots/extension-showcase.png)
+
+---
+
 ## ✨ What's New in v1.1.1
 
 - **Dark Cinematic + Colourful Bento Redesign:** Updated the desktop manager, Add Download dialog, extension popup, and floating stream bar to deep charcoal-obsidian surfaces (`#111317` / `#16181E` / `#1A1D24`) with a Command Center hero banner, 4 clickable pastel bento stat cards (Live Speed, Active, Completed, Total Tasks), and colourful category/status badges.
