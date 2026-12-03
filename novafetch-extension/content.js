@@ -21,6 +21,7 @@ let bypassKeyHeld = false;
 let userDraggedPos = null; // { left, top } once user drags bar
 let isDraggingBar = false;
 let suppressNextClick = false;
+let dismissedForHref = "";
 
 function isContextValid() {
   try {
@@ -110,6 +111,21 @@ const CSS = `
     border-radius: 10px;
     font-size: 11px;
     font-weight: 700;
+  }
+  #novafetch-floating-bar .nf-bar-close {
+    background: transparent;
+    border: none;
+    color: #8e96a8;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 6px;
+    margin-left: 2px;
+  }
+  #novafetch-floating-bar .nf-bar-close:hover {
+    color: #f8fafc;
+    background: rgba(255, 255, 255, 0.12);
   }
 
   /* Dropdown Panel */
@@ -721,10 +737,25 @@ function renderFloatingBar(videoRect) {
     countSpan.id = "nf-count-badge";
     countSpan.textContent = "0";
 
+    const dismissBtn = document.createElement("button");
+    dismissBtn.className = "nf-bar-close";
+    dismissBtn.type = "button";
+    dismissBtn.title = "Hide on this page";
+    dismissBtn.textContent = "✕";
+    dismissBtn.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+    });
+    dismissBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      dismissedForHref = location.href;
+      hideMediaUI();
+    });
+
     bar.appendChild(grip);
     bar.appendChild(iconWrap);
     bar.appendChild(textSpan);
     bar.appendChild(countSpan);
+    bar.appendChild(dismissBtn);
 
     // Drag anywhere across viewport (window-level tracking so fast mouse moves never drop)
     let startX = 0;
@@ -961,7 +992,7 @@ function closePanel() {
 }
 
 function updateMediaUI() {
-  if (!hasAnyVideoOnPage()) {
+  if (!isContextValid() || dismissedForHref === location.href || !hasAnyVideoOnPage()) {
     hideMediaUI();
     return;
   }
@@ -1215,6 +1246,7 @@ let domDebounceTimer = null;
 const domObserver = new MutationObserver((mutations) => {
   if (!isContextValid()) {
     if (domDebounceTimer) clearTimeout(domDebounceTimer);
+    hideMediaUI();
     domObserver.disconnect();
     return;
   }
@@ -1229,6 +1261,7 @@ const domObserver = new MutationObserver((mutations) => {
   if (domDebounceTimer) clearTimeout(domDebounceTimer);
   domDebounceTimer = setTimeout(() => {
     if (!isContextValid()) {
+      hideMediaUI();
       domObserver.disconnect();
       return;
     }
@@ -1239,6 +1272,9 @@ const domObserver = new MutationObserver((mutations) => {
     }
   }, 500);
 });
+
+// Clean up any stale floating UI from previous extension context on script load
+hideMediaUI();
 
 domObserver.observe(document.documentElement, {
   childList: true,
