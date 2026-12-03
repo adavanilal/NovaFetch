@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 from PyInstaller.utils.hooks import collect_all
 
 datas = [('VERSION', '.'), ('novafetch-desktop/assets', 'assets')]
@@ -46,4 +47,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    version=os.environ.get('NOVAFETCH_VERSION_FILE') or None,
 )

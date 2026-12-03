@@ -47,6 +47,8 @@ from engine.native_host_setup import (
 )
 from engine.manager import DownloadManager
 from engine.listener import BridgeServer
+from engine.app_installer import install_app, uninstall_app, resolve_launch_command
+import main as main_entry
 import package_release
 
 
@@ -225,6 +227,62 @@ class TestNativeHostAndPackaging(unittest.TestCase):
                 "novafetch-extension/manifest.json",
             ],
         )
+
+    def test_06_single_instance_focus_bridge_and_installer(self):
+        """Test /focus bridge callback, duplicate-launch forwarding, and per-user Windows installer."""
+        import threading
+        import urllib.request
+
+        focused_event = threading.Event()
+        db_path = os.path.join(self.temp_dir, "focus_test.db")
+        manager = DownloadManager(downloads_folder=self.temp_dir, db_path=db_path)
+        bridge = BridgeServer(manager=manager, port=0, on_focus=focused_event.set)
+        self.assertTrue(bridge.start())
+        try:
+            ok = main_entry._notify_running_instance(
+                url_arg="https://example.com/setup.zip",
+                bridge_url=f"http://127.0.0.1:{bridge.port}",
+            )
+            self.assertTrue(ok)
+            self.assertTrue(focused_event.wait(timeout=2.0))
+            tasks = manager.get_live_tasks()
+            self.assertEqual(len(tasks), 1)
+            self.assertEqual(tasks[0]["url"], "https://example.com/setup.zip")
+        finally:
+            manager.shutdown()
+            bridge.stop()
+
+        # Verify source-mode launch resolution targets pythonw.exe when available
+        inst_dir = os.path.join(self.temp_dir, "Programs", "NovaFetch")
+        sm_root = os.path.join(self.temp_dir, "StartMenuPrograms")
+        desk_dir = os.path.join(self.temp_dir, "Desktop")
+        target, args, workdir, uninst = resolve_launch_command(inst_dir)
+        self.assertTrue(target.lower().endswith(("pythonw.exe", "python.exe", "novafetch.exe")))
+        self.assertIn("--uninstall", uninst)
+
+        with mock.patch("engine.app_installer.register_uninstall_entry", return_value=True), \
+             mock.patch("engine.app_installer.unregister_uninstall_entry", return_value=True), \
+             mock.patch("engine.app_installer.ensure_native_host_registered", return_value={"ok": True}):
+            res = install_app(
+                install_dir=inst_dir,
+                start_menu_root=sm_root,
+                desktop_dir=desk_dir,
+                create_desktop_shortcut=True,
+            )
+            self.assertTrue(res["ok"])
+            self.assertTrue(os.path.isdir(inst_dir))
+            if sys.platform == "win32":
+                self.assertTrue(os.path.exists(res["start_menu_shortcut"]))
+                self.assertTrue(os.path.exists(res["desktop_shortcut"]))
+
+            ures = uninstall_app(
+                install_dir=inst_dir,
+                start_menu_root=sm_root,
+                desktop_dir=desk_dir,
+            )
+            self.assertTrue(ures["ok"])
+            self.assertFalse(os.path.exists(os.path.join(sm_root, "NovaFetch.lnk")))
+            self.assertFalse(os.path.exists(os.path.join(desk_dir, "NovaFetch.lnk")))
 
 
 if __name__ == "__main__":

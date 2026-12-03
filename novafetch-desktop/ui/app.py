@@ -33,6 +33,7 @@ try:
     from engine.manager import DownloadManager
     from engine.listener import BridgeServer
     from engine.native_host_setup import ensure_native_host_registered
+    from engine.app_installer import install_app, uninstall_app, is_app_installed, get_default_install_dir
     from engine.utils import (
         format_bytes,
         format_speed,
@@ -46,6 +47,7 @@ except ImportError:
     from ..engine.manager import DownloadManager
     from ..engine.listener import BridgeServer
     from ..engine.native_host_setup import ensure_native_host_registered
+    from ..engine.app_installer import install_app, uninstall_app, is_app_installed, get_default_install_dir
     from ..engine.utils import (
         format_bytes,
         format_speed,
@@ -964,7 +966,10 @@ class NovaFetchApp(ctk.CTk):
         self.manager = DownloadManager(
             completion_action_handler=lambda q, a: self.after(0, lambda: self._handle_completion_action(q, a))
         )
-        self.bridge = BridgeServer(manager=self.manager)
+        self.bridge = BridgeServer(
+            manager=self.manager,
+            on_focus=lambda: self.after(0, self._show_from_tray),
+        )
         self.bridge.start()
 
         self.current_category: Optional[str] = "All"
@@ -1216,7 +1221,22 @@ class NovaFetchApp(ctk.CTk):
             hover_color=THEME["btn_subtle_hover"],
             font=ctk.CTkFont(size=11),
             command=self._open_queue_scheduler,
-        ).pack(side="left", padx=(6, 0))
+        ).pack(side="left", padx=(6, 4))
+
+        installed = is_app_installed()
+        self.install_btn = ctk.CTkButton(
+            sub_right,
+            text="✓ Installed" if installed else "⬇ Install App",
+            width=92,
+            height=26,
+            corner_radius=7,
+            fg_color="#152F27" if installed else THEME["btn_subtle"],
+            hover_color="#1E4236" if installed else THEME["accent"],
+            text_color="#6EE7B7" if installed else THEME["text_primary"],
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self._install_or_manage_app,
+        )
+        self.install_btn.pack(side="left", padx=(2, 0))
 
         ctk.CTkFrame(self, fg_color=THEME["border"], height=1, corner_radius=0).pack(fill="x", side="top")
 
@@ -1515,6 +1535,29 @@ class NovaFetchApp(ctk.CTk):
     def _open_queue_scheduler(self) -> None:
         QueueSchedulerDialog(self, self.manager)
 
+    def _install_or_manage_app(self) -> None:
+        if is_app_installed():
+            choice = messagebox.askyesno(
+                "NovaFetch Windows Installation",
+                f"NovaFetch is installed for your user account:\n{get_default_install_dir()}\n\nClick YES to update/refresh Start Menu & Desktop shortcuts, or NO to keep as-is.",
+            )
+            if not choice:
+                return
+        res = install_app()
+        if res.get("ok"):
+            self.install_btn.configure(
+                text="✓ Installed",
+                fg_color="#152F27",
+                hover_color="#1E4236",
+                text_color="#6EE7B7",
+            )
+            messagebox.showinfo(
+                "NovaFetch Installed",
+                f"NovaFetch is now registered as an installed Windows app!\n\nFolder: {res.get('install_dir')}\n• Start Menu shortcut created\n• Desktop shortcut created\n• Registered in Settings → Apps → Installed apps",
+            )
+        else:
+            messagebox.showerror("NovaFetch Install", f"Installation failed:\n{res.get('error', 'Unknown error')}")
+
     def _configure_extension_id(self) -> None:
         dlg = ctk.CTkInputDialog(
             text="Paste Chrome/Edge 32-char Extension ID (from chrome://extensions):",
@@ -1711,7 +1754,14 @@ class NovaFetchApp(ctk.CTk):
 
     def _show_from_tray(self) -> None:
         self.deiconify()
+        try:
+            if self.state() == "iconic":
+                self.state("normal")
+        except Exception:
+            pass
         self.lift()
+        self.attributes("-topmost", True)
+        self.after(120, lambda: not self._is_quitting and self.attributes("-topmost", False))
         self.focus_force()
 
     def _on_window_close(self) -> None:
@@ -1726,7 +1776,10 @@ class NovaFetchApp(ctk.CTk):
         self._is_quitting = True
         try:
             if self._tray_icon is not None:
+                self._tray_icon.visible = False
                 self._tray_icon.stop()
+                if self._tray_thread is not None and self._tray_thread.is_alive():
+                    self._tray_thread.join(timeout=0.35)
         except Exception:
             pass
         try:

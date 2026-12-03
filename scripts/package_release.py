@@ -58,6 +58,48 @@ def remove_tree(path: Path) -> None:
             shutil.rmtree(path, onerror=on_exc)
 
 
+def write_version_info_file(dest: Path) -> Path:
+    parts = [int(x) for x in (VERSION.split(".") + ["0", "0", "0", "0"])[:4] if x.isdigit()]
+    while len(parts) < 4:
+        parts.append(0)
+    vtuple = tuple(parts)
+    vstr = ".".join(str(x) for x in vtuple)
+    content = f"""# UTF-8
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers={vtuple},
+    prodvers={vtuple},
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        '040904B0',
+        [
+          StringStruct('CompanyName', 'NovaFetch'),
+          StringStruct('FileDescription', 'NovaFetch Download Manager'),
+          StringStruct('FileVersion', '{vstr}'),
+          StringStruct('InternalName', 'NovaFetch'),
+          StringStruct('LegalCopyright', 'MIT License - NovaFetch'),
+          StringStruct('OriginalFilename', 'NovaFetch.exe'),
+          StringStruct('ProductName', 'NovaFetch'),
+          StringStruct('ProductVersion', '{VERSION}'),
+        ]
+      )
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+"""
+    dest.write_text(content, encoding="utf-8")
+    return dest
+
+
 def build_single_exe() -> Path:
     spec_path = REPO_ROOT / "NovaFetch.spec"
     if not spec_path.exists():
@@ -69,6 +111,10 @@ def build_single_exe() -> Path:
     remove_tree(dist_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     dist_dir.mkdir(parents=True, exist_ok=True)
+
+    ver_file = write_version_info_file(PYI_STAGE / "version_info.txt")
+    env = os.environ.copy()
+    env["NOVAFETCH_VERSION_FILE"] = str(ver_file)
 
     print("🔨 Building single-file NovaFetch.exe via PyInstaller...")
     subprocess.run(
@@ -85,6 +131,7 @@ def build_single_exe() -> Path:
             str(spec_path),
         ],
         cwd=str(REPO_ROOT),
+        env=env,
         check=True,
     )
 

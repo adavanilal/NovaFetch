@@ -9,7 +9,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
-from typing import Optional, TYPE_CHECKING
+from typing import Optional, Callable, TYPE_CHECKING
 
 from . import __version__
 
@@ -21,6 +21,7 @@ MAX_BODY_BYTES = 5 * 1024 * 1024  # 5 MB
 
 class NovaFetchRequestHandler(BaseHTTPRequestHandler):
     manager: Optional["DownloadManager"] = None
+    on_focus: Optional[Callable[[], None]] = None
 
     def log_message(self, fmt, *args):
         pass
@@ -73,6 +74,17 @@ class NovaFetchRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/ping":
             self._send_json({"ok": True, "daemon": "novafetch-desktop", "version": __version__})
+            return
+
+        if path == "/focus":
+            focused = False
+            if self.on_focus is not None:
+                try:
+                    self.on_focus()
+                    focused = True
+                except Exception:
+                    focused = False
+            self._send_json({"ok": True, "focused": focused, "version": __version__})
             return
 
         if not self.manager:
@@ -166,10 +178,17 @@ class NovaFetchRequestHandler(BaseHTTPRequestHandler):
 
 
 class BridgeServer:
-    def __init__(self, manager: "DownloadManager", host: str = "127.0.0.1", port: int = 7878):
+    def __init__(
+        self,
+        manager: "DownloadManager",
+        host: str = "127.0.0.1",
+        port: int = 7878,
+        on_focus: Optional[Callable[[], None]] = None,
+    ):
         self.manager = manager
         self.host = host
         self.port = port
+        self.on_focus = on_focus
         self.server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
         self.is_bound: bool = False
@@ -178,9 +197,11 @@ class BridgeServer:
     def start(self) -> bool:
         # Subclass per server instance so multiple BridgeServers in tests don't collide on class attribute
         manager_ref = self.manager
+        focus_ref = staticmethod(self.on_focus) if self.on_focus else None
 
         class _BoundHandler(NovaFetchRequestHandler):
             manager = manager_ref
+            on_focus = focus_ref
 
         try:
             self.server = ThreadingHTTPServer((self.host, self.port), _BoundHandler)
