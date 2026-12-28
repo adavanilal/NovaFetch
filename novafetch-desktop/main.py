@@ -45,12 +45,17 @@ def _is_native_host_invocation(argv: list[str]) -> bool:
 
 def _notify_running_instance(url_arg: Optional[str] = None, bridge_url: str = "http://127.0.0.1:7878") -> bool:
     """Ask an already-running NovaFetch GUI instance to focus itself (and optionally enqueue URL)."""
+    from engine.utils import is_valid_download_source, get_or_create_bridge_token
+    auth_headers = {
+        "Content-Type": "application/json",
+        "X-NovaFetch-Token": get_or_create_bridge_token(),
+    }
     focused = False
     try:
         req = urllib.request.Request(
             f"{bridge_url}/focus",
             data=b"{}",
-            headers={"Content-Type": "application/json"},
+            headers=auth_headers,
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=1.5) as resp:
@@ -59,13 +64,13 @@ def _notify_running_instance(url_arg: Optional[str] = None, bridge_url: str = "h
     except Exception:
         focused = False
 
-    if url_arg and url_arg.startswith(("http://", "https://")):
+    if url_arg and is_valid_download_source(url_arg):
         try:
             payload = json.dumps({"url": url_arg}).encode("utf-8")
             req = urllib.request.Request(
                 f"{bridge_url}/enqueue",
                 data=payload,
-                headers={"Content-Type": "application/json"},
+                headers=auth_headers,
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=2.0):
@@ -140,7 +145,8 @@ def main() -> None:
     _set_windows_app_id()
 
     if "--allow-multi" not in sys.argv[1:] and not acquire_single_instance_lock():
-        url_arg = next((a for a in sys.argv[1:] if a.startswith(("http://", "https://"))), None)
+        from engine.utils import is_valid_download_source
+        url_arg = next((a for a in sys.argv[1:] if is_valid_download_source(a)), None)
         _notify_running_instance(url_arg=url_arg)
         sys.exit(0)
 
@@ -149,6 +155,10 @@ def main() -> None:
 
     from ui.app import NovaFetchApp
     app = NovaFetchApp()
+    from engine.utils import is_valid_download_source
+    initial_cli = next((a for a in sys.argv[1:] if is_valid_download_source(a)), None)
+    if initial_cli:
+        app.after(300, lambda: app._open_add_dialog(initial_url=initial_cli))
     app.mainloop()
 
 

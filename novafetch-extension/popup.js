@@ -30,22 +30,42 @@ function showResult(text, isOk) {
   result.style.display = "block";
 }
 
+function safeSendMessage(message, callback) {
+  try {
+    const maybePromise = chrome.runtime.sendMessage(message);
+    if (maybePromise && typeof maybePromise.then === "function") {
+      maybePromise.then(
+        (resp) => {
+          if (callback) callback(resp ?? null, null);
+        },
+        (err) => {
+          if (callback) callback(null, err);
+        }
+      );
+    } else if (callback) {
+      callback(null, null);
+    }
+  } catch (err) {
+    if (callback) callback(null, err);
+  }
+}
+
 // ── Settings (>10 MB Threshold) ───────────────────────────────────────────────
-chrome.storage.local.get("nfSettings", (res) => {
+chrome.storage.local.get("nfSettings").then((res) => {
   const settings = res?.nfSettings || {};
   thresholdToggle.checked = Boolean(settings.thresholdEnabled);
-});
+}).catch(() => {});
 
 thresholdToggle.addEventListener("change", () => {
-  chrome.storage.local.get("nfSettings", (res) => {
+  chrome.storage.local.get("nfSettings").then((res) => {
     const next = {
       autoCapture: true,
       minSizeMb: 10,
       ...(res?.nfSettings || {}),
       thresholdEnabled: thresholdToggle.checked,
     };
-    chrome.storage.local.set({ nfSettings: next });
-  });
+    return chrome.storage.local.set({ nfSettings: next });
+  }).catch(() => {});
 });
 
 // ── Filter Tabs ───────────────────────────────────────────────────────────────
@@ -83,33 +103,32 @@ function getItemType(m) {
 }
 
 // ── 1. Ping Native Host & Desktop Daemon ──────────────────────────────────────
-chrome.runtime.sendMessage({ action: "ping_host" }, (resp) => {
-  if (chrome.runtime.lastError || !resp?.ok) {
+safeSendMessage({ action: "ping_host" }, (resp, err) => {
+  if (err || !resp?.ok) {
     hostDot.className = "dot red";
-    hostStatus.textContent = "Native bridge offline — run install.py";
+    hostStatus.textContent = "Native bridge offline — launch NovaFetch";
   } else if (resp.daemonOnline === false) {
     hostDot.className = "dot amber";
     hostStatus.textContent = `Host v${resp.hostVersion ?? "2"} OK — Desktop offline`;
   } else {
     hostDot.className = "dot green";
-    hostStatus.textContent = `Connected (Desktop v${resp.daemonVersion ?? "1.1.1"})`;
+    hostStatus.textContent = `Connected (Desktop v${resp.daemonVersion ?? "1.2.0"})`;
   }
 });
 
 // ── 2. Load Streams for Active Tab ────────────────────────────────────────────
-chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
   if (!tabs || !tabs[0]) return;
   activeTabId = tabs[0].id;
   activeTabUrl = tabs[0].url || "";
   loadTabStreams(activeTabId);
-});
+}).catch(() => {});
 
 function loadTabStreams(tabId) {
-  chrome.tabs.sendMessage(tabId, { action: "get_page_title" }, (titleResp) => {
-    const hasErr = Boolean(chrome.runtime.lastError);
-    const realTitle = !hasErr && titleResp?.ok && titleResp.title ? titleResp.title : null;
+  chrome.tabs.sendMessage(tabId, { action: "get_page_title" }).then((titleResp) => titleResp, () => null).then((titleResp) => {
+    const realTitle = titleResp?.ok && titleResp.title ? titleResp.title : null;
 
-    chrome.runtime.sendMessage({ action: "get_tab_media", tabId }, (resp) => {
+    safeSendMessage({ action: "get_tab_media", tabId }, (resp) => {
       if (resp?.ok && Array.isArray(resp.mediaList) && resp.mediaList.length > 0) {
         currentItems = resp.mediaList;
         if (realTitle) {
@@ -210,7 +229,7 @@ function renderStreams() {
       btn.textContent = "Sending…";
       btn.disabled = true;
 
-      chrome.runtime.sendMessage(
+      safeSendMessage(
         {
           action: "download_media_item",
           url: m.url,
@@ -253,8 +272,8 @@ function matchesWildcardFilter(item, filterStr) {
 
 function loadPageLinks() {
   if (!activeTabId) return;
-  chrome.tabs.sendMessage(activeTabId, { action: "scan_page_links" }, (resp) => {
-    if (chrome.runtime.lastError || !resp?.ok) {
+  chrome.tabs.sendMessage(activeTabId, { action: "scan_page_links" }).then((resp) => {
+    if (!resp?.ok) {
       pageLinks = [];
       streamCount.textContent = "0 found";
       renderEmpty("Cannot scan links on this page (try reloading the tab).");
@@ -262,6 +281,10 @@ function loadPageLinks() {
     }
     pageLinks = resp.links || [];
     renderPageLinks();
+  }).catch(() => {
+    pageLinks = [];
+    streamCount.textContent = "0 found";
+    renderEmpty("Cannot scan links on this page (try reloading the tab).");
   });
 }
 
@@ -344,7 +367,7 @@ downloadSelectedBtn.addEventListener("click", () => {
   downloadSelectedBtn.disabled = true;
   downloadSelectedBtn.textContent = "Sending…";
 
-  chrome.runtime.sendMessage(
+  safeSendMessage(
     { action: "enqueue_batch", items, referrer: activeTabUrl },
     (resp) => {
       downloadSelectedBtn.disabled = false;
@@ -361,15 +384,16 @@ downloadSelectedBtn.addEventListener("click", () => {
 // ── 4. Manual Enqueue & Expired Link Refresh ──────────────────────────────────
 enqueueBtn.addEventListener("click", () => {
   const url = urlInput.value.trim();
-  if (!url.startsWith("http://") && !url.startsWith("https://")) {
-    showResult("Please enter an http:// or https:// URL", false);
+  const low = url.toLowerCase();
+  if (!low.startsWith("http://") && !low.startsWith("https://") && !low.startsWith("magnet:?")) {
+    showResult("Please enter an http(s):// or magnet:? link", false);
     return;
   }
   enqueueBtn.disabled = true;
   enqueueBtn.textContent = "Sending…";
   result.style.display = "none";
 
-  chrome.runtime.sendMessage({ action: "manual_enqueue", url, referrer: activeTabUrl }, (resp) => {
+  safeSendMessage({ action: "manual_enqueue", url, referrer: activeTabUrl }, (resp) => {
     enqueueBtn.disabled = false;
     enqueueBtn.textContent = "Send to NovaFetch";
     if (resp?.ok) {
@@ -389,7 +413,7 @@ refreshBtn.addEventListener("click", () => {
   }
   refreshBtn.disabled = true;
   refreshBtn.textContent = "Refreshing…";
-  chrome.runtime.sendMessage(
+  safeSendMessage(
     { action: "refresh_url", url, referrer: activeTabUrl },
     (resp) => {
       refreshBtn.disabled = false;

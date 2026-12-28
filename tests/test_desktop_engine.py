@@ -41,6 +41,7 @@ from engine.utils import (
 from engine.segmented_downloader import SegmentedDownloader
 from engine.manager import DownloadManager
 from engine.listener import BridgeServer
+from engine.utils import get_or_create_bridge_token
 
 MOCK_DATA = (b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" * 2048)  # 72 KB payload
 
@@ -369,12 +370,14 @@ class TestNovaFetchDesktopEngine(unittest.TestCase):
     def test_08_bridge_api_batch_and_expired_refresh(self):
         """Test /ping, /enqueue-batch, 403 expiration, and /refresh-url recovery."""
         manager = DownloadManager(downloads_folder=self.temp_dir, db_path=self.db_path)
-        bridge = BridgeServer(manager=manager, port=0)
+        token = "test-bridge-token-1234567890"
+        auth_headers = {"Content-Type": "application/json", "X-NovaFetch-Token": token}
+        bridge = BridgeServer(manager=manager, port=0, auth_token=token)
         self.assertTrue(bridge.start())
         base_url = f"http://127.0.0.1:{bridge.port}"
 
         try:
-            # /ping
+            # /ping (unauthenticated OK)
             req = urllib.request.Request(f"{base_url}/ping", data=b"", method="POST")
             with urllib.request.urlopen(req, timeout=3) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -391,7 +394,7 @@ class TestNovaFetchDesktopEngine(unittest.TestCase):
             req = urllib.request.Request(
                 f"{base_url}/enqueue-batch",
                 data=batch_payload,
-                headers={"Content-Type": "application/json"},
+                headers=auth_headers,
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=3) as resp:
@@ -416,7 +419,7 @@ class TestNovaFetchDesktopEngine(unittest.TestCase):
             req = urllib.request.Request(
                 f"{base_url}/refresh-url",
                 data=refresh_payload,
-                headers={"Content-Type": "application/json"},
+                headers=auth_headers,
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=3) as resp:
@@ -493,6 +496,229 @@ class TestNovaFetchDesktopEngine(unittest.TestCase):
             self.assertFalse(os.path.exists(orphan_meta))
         finally:
             manager.shutdown()
+
+    def test_11_enqueue_callback_and_destination_update(self):
+        """Bridge /enqueue fires on_enqueue while background download runs and destination edits move cleanly."""
+        enqueued_ids = []
+        enqueue_evt = threading.Event()
+        manager = DownloadManager(downloads_folder=self.temp_dir, db_path=self.db_path)
+        token = "test-bridge-token-abcdef1234"
+        bridge = BridgeServer(
+            manager=manager,
+            port=0,
+            on_enqueue=lambda tid: (enqueued_ids.append(tid), enqueue_evt.set()),
+            auth_token=token,
+        )
+        self.assertTrue(bridge.start())
+        try:
+            body = json.dumps({"url": f"http://127.0.0.1:{self.mock_port}/bg.bin", "suggestedFilename": "bg.bin"}).encode("utf-8")
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{bridge.port}/enqueue",
+                data=body,
+                headers={"Content-Type": "application/json", "X-NovaFetch-Token": token},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                res = json.loads(resp.read().decode("utf-8"))
+            self.assertTrue(res.get("ok"))
+            self.assertTrue(enqueue_evt.wait(timeout=2.0))
+            job_id = res["jobId"]
+            self.assertEqual(enqueued_ids, [job_id])
+
+            # Wait for automatic background completion even without clicking Start
+            deadline = time.time() + 5.0
+            while time.time() < deadline:
+                t = manager.get_live_task(job_id)
+                if t and t["status"] == "completed":
+                    break
+                time.sleep(0.08)
+
+            done_task = manager.get_live_task(job_id)
+            self.assertIsNotNone(done_task)
+            self.assertEqual(done_task["status"], "completed")
+
+            # pause()/cancel() must NOT overwrite an already-completed task
+            manager.pause(job_id)
+            self.assertEqual(manager.get_live_task(job_id)["status"], "completed")
+            manager.cancel(job_id)
+            self.assertEqual(manager.get_live_task(job_id)["status"], "completed")
+
+            # Rename/move completed file via update_task_destination (matches clicking Start with new folder/name)
+            custom_dir = os.path.join(self.temp_dir, "Moved")
+            new_path = manager.update_task_destination(job_id, filename="renamed_bg.bin", save_folder=custom_dir)
+            self.assertEqual(new_path, os.path.join(custom_dir, "renamed_bg.bin"))
+            self.assertTrue(os.path.isfile(new_path))
+            with open(new_path, "rb") as f:
+                self.assertEqual(f.read(), MOCK_DATA)
+        finally:
+            manager.shutdown()
+            bridge.stop()
+
+    def test_12_bridge_csrf_auth_cookie_redaction_and_save_folder_guard(self):
+        """Bridge rejects unauthenticated requests, omits CORS wildcard, hides cookies, and blocks unsafe saveFolder."""
+        import urllib.error
+
+        manager = DownloadManager(downloads_folder=self.temp_dir, db_path=self.db_path)
+        token = "secret-test-token-9876543210"
+        bridge = BridgeServer(manager=manager, port=0, auth_token=token)
+        self.assertTrue(bridge.start())
+        base_url = f"http://127.0.0.1:{bridge.port}"
+        auth_headers = {"Content-Type": "application/json", "X-NovaFetch-Token": token}
+        try:
+            # 1. Unauthenticated /enqueue -> 401
+            req = urllib.request.Request(
+                f"{base_url}/enqueue",
+                data=json.dumps({"url": f"http://127.0.0.1:{self.mock_port}/a.bin"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=3)
+            self.assertEqual(ctx.exception.code, 401)
+            self.assertIsNone(ctx.exception.headers.get("Access-Control-Allow-Origin"))
+
+            # 2. Unauthenticated GET /jobs -> 401
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(f"{base_url}/jobs", timeout=3)
+            self.assertEqual(ctx.exception.code, 401)
+
+            # 3. OPTIONS preflight rejected
+            opt_req = urllib.request.Request(f"{base_url}/enqueue", method="OPTIONS")
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(opt_req, timeout=3)
+            self.assertEqual(ctx.exception.code, 403)
+
+            # 4. Unsafe saveFolder blocked
+            bad_folder_req = urllib.request.Request(
+                f"{base_url}/enqueue",
+                data=json.dumps({
+                    "url": f"http://127.0.0.1:{self.mock_port}/a.bin",
+                    "saveFolder": r"C:\Windows\System32",
+                }).encode("utf-8"),
+                headers=auth_headers,
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(bad_folder_req, timeout=3)
+            self.assertEqual(ctx.exception.code, 400)
+
+            # 5. Non-numeric connections -> 400
+            bad_param_req = urllib.request.Request(
+                f"{base_url}/enqueue",
+                data=json.dumps({
+                    "url": f"http://127.0.0.1:{self.mock_port}/a.bin",
+                    "connections": "abc",
+                }).encode("utf-8"),
+                headers=auth_headers,
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(bad_param_req, timeout=3)
+            self.assertEqual(ctx.exception.code, 400)
+
+            # 6. /refresh-url rejects magnet:? with 400
+            bad_ref_req = urllib.request.Request(
+                f"{base_url}/refresh-url",
+                data=json.dumps({"url": "magnet:?xt=urn:btih:" + "a" * 40}).encode("utf-8"),
+                headers=auth_headers,
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(bad_ref_req, timeout=3)
+            self.assertEqual(ctx.exception.code, 400)
+
+            # 7. GET /jobs and GET /jobs/<id> strip cookies
+            enq_req = urllib.request.Request(
+                f"{base_url}/enqueue",
+                data=json.dumps({
+                    "url": f"http://127.0.0.1:{self.mock_port}/secret.bin",
+                    "cookies": "SESSION=supersecret",
+                }).encode("utf-8"),
+                headers=auth_headers,
+                method="POST",
+            )
+            with urllib.request.urlopen(enq_req, timeout=3) as resp:
+                jid = json.loads(resp.read().decode("utf-8"))["jobId"]
+
+            jobs_req = urllib.request.Request(f"{base_url}/jobs", headers=auth_headers)
+            with urllib.request.urlopen(jobs_req, timeout=3) as resp:
+                jobs = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(len(jobs) >= 1)
+                for j in jobs:
+                    self.assertNotIn("cookies", j)
+
+            job_req = urllib.request.Request(f"{base_url}/jobs/{jid}", headers=auth_headers)
+            with urllib.request.urlopen(job_req, timeout=3) as resp:
+                one = json.loads(resp.read().decode("utf-8"))
+                self.assertNotIn("cookies", one)
+        finally:
+            manager.shutdown()
+            bridge.stop()
+
+    def test_13_page_hook_streaming_and_prefix_guards(self):
+        """Verify page_hook.js ignores SSE/JSON/HTML mentions of #EXTM3U and detects real playlists via stream peek."""
+        import subprocess
+        script = r"""
+const fs = require("fs");
+const vm = require("vm");
+const emitted = [];
+const sandbox = {
+  URL, TextDecoder, Set, Map, Number, Array, Object, String, Boolean, RegExp, Uint8Array, Promise, console,
+  location: { href: "https://example.com/watch", origin: "https://example.com" },
+  postMessage: (msg, origin) => emitted.push({ msg, origin }),
+  XMLHttpRequest: function() {},
+  fetch: async (url) => {
+    const enc = new TextEncoder();
+    const makeResp = (ctype, bodyText) => {
+      let readOnce = false;
+      let cancelled = false;
+      const body = {
+        getReader: () => ({
+          read: async () => {
+            if (readOnce) return { done: true, value: undefined };
+            readOnce = true;
+            return { done: false, value: enc.encode(bodyText) };
+          },
+          cancel: async () => { cancelled = true; },
+        }),
+      };
+      return {
+        url,
+        headers: { get: (k) => k.toLowerCase() === "content-type" ? ctype : null },
+        clone: () => ({ body }),
+        __cancelled: () => cancelled,
+      };
+    };
+    if (url.includes("/json-mention")) return makeResp("application/json", '{"doc":"#EXTM3U example"}');
+    if (url.includes("/sse-chat")) return makeResp("text/event-stream", "data: #EXTM3U\n\n");
+    if (url.includes("/disguised.txt")) return makeResp("text/plain", "#EXTM3U\n#EXTINF:6,\nseg1.ts\n");
+    return makeResp("text/plain", "hello world");
+  },
+};
+sandbox.window = sandbox;
+sandbox.XMLHttpRequest.prototype = { open() {}, send() {} };
+const code = fs.readFileSync("novafetch-extension/page_hook.js", "utf8");
+vm.runInNewContext(code, sandbox);
+(async () => {
+  await sandbox.fetch("https://example.com/json-mention");
+  await sandbox.fetch("https://example.com/sse-chat");
+  await sandbox.fetch("https://example.com/disguised.txt");
+  await new Promise((r) => setTimeout(r, 50));
+  console.log(JSON.stringify(emitted));
+})();
+"""
+        proc = subprocess.run(
+            ["node", "-e", script],
+            cwd=os.path.abspath(os.path.join(os.path.dirname(__file__), "..")),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        items = json.loads(proc.stdout.strip())
+        self.assertEqual(len(items), 1, items)
+        self.assertEqual(items[0]["msg"]["stream"]["url"], "https://example.com/disguised.txt")
+        self.assertEqual(items[0]["origin"], "https://example.com")
 
 
 if __name__ == "__main__":

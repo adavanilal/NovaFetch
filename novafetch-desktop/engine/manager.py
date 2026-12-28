@@ -19,11 +19,14 @@ from .utils import (
     sanitize_filename,
     get_category_for_filename,
     is_video_url,
+    is_torrent_url,
+    is_valid_download_source,
     get_default_downloads_folder,
     RateLimiter,
 )
 from .segmented_downloader import SegmentedDownloader
 from .video_downloader import VideoDownloader
+from .torrent_downloader import TorrentDownloader, parse_magnet_uri, parse_torrent_bytes
 
 
 DEFAULT_QUEUES = {
@@ -69,6 +72,7 @@ class DownloadManager:
         }
         self.queues["Main Queue"]["max_concurrent"] = max(1, min(5, max_concurrent))
         self._queue_had_work: Dict[str, bool] = {name: False for name in self.queues}
+        self._last_schedule_trigger: Dict[str, str] = {}
 
         self._active_downloaders: Dict[str, Any] = {}
         self._active_queues: Dict[str, str] = {}  # task_id -> queue_name
@@ -182,22 +186,32 @@ class DownloadManager:
         self._notify_global()
 
     def _check_schedule_windows(self) -> None:
-        now_hhmm = datetime.now().strftime("%H:%M")
+        now = datetime.now()
+        now_hhmm = now.strftime("%H:%M")
+        stamp = now.strftime("%Y-%m-%d %H:%M")
+        to_pause: List[Any] = []
         with self._lock:
             for qname, cfg in self.queues.items():
                 st = cfg.get("start_time", "")
                 sp = cfg.get("stop_time", "")
                 if st and now_hhmm == st and not cfg["active"]:
-                    cfg["active"] = True
-                    self._queue_had_work[qname] = True
+                    key = f"start:{qname}"
+                    if self._last_schedule_trigger.get(key) != stamp:
+                        self._last_schedule_trigger[key] = stamp
+                        cfg["active"] = True
+                        self._queue_had_work[qname] = True
                 if sp and now_hhmm == sp and cfg["active"]:
-                    cfg["active"] = False
-                    # Pause active tasks in this queue outside lock
-                    tids = [tid for tid, q in self._active_queues.items() if q == qname]
-                    for tid in tids:
-                        dl = self._active_downloaders.get(tid)
-                        if dl and hasattr(dl, "pause"):
-                            dl.pause()
+                    key = f"stop:{qname}"
+                    if self._last_schedule_trigger.get(key) != stamp:
+                        self._last_schedule_trigger[key] = stamp
+                        cfg["active"] = False
+                        tids = [tid for tid, q in self._active_queues.items() if q == qname]
+                        for tid in tids:
+                            dl = self._active_downloaders.get(tid)
+                            if dl and hasattr(dl, "pause"):
+                                to_pause.append(dl)
+        for dl in to_pause:
+            dl.pause()
 
     # ── Task Lifecycle ────────────────────────────────────────────────────────
 
@@ -220,22 +234,44 @@ class DownloadManager:
         url = url.strip()
         qname = queue_name if queue_name in self.queues else "Main Queue"
 
-        is_sub = url.lower().endswith((".vtt", ".srt", ".ttml")) or any(
-            k in url.lower() for k in [".vtt?", ".srt?", "api/timedtext"]
+        is_torr = is_torrent_url(url)
+        is_sub = (not is_torr) and (
+            url.lower().endswith((".vtt", ".srt", ".ttml"))
+            or any(k in url.lower() for k in [".vtt?", ".srt?", "api/timedtext"])
         )
-        if is_sub:
+        if is_torr or is_sub:
             auto_is_video = False
         else:
             auto_is_video = is_video if (is_video is not None) else is_video_url(url)
 
         target_folder = save_folder or self.downloads_folder
-        suggested = filename or os.path.basename(url.split("?")[0]) or "download"
-        suggested = sanitize_filename(suggested)
-        detected_cat = category or (
-            "Document"
-            if is_sub
-            else ("Video" if auto_is_video else get_category_for_filename(suggested))
-        )
+        if is_torr:
+            suggested = filename or ""
+            if not suggested and url.lower().startswith("magnet:?"):
+                try:
+                    suggested = parse_magnet_uri(url)["name"]
+                except Exception:
+                    suggested = "Torrent Download"
+            if not suggested:
+                local_t = url[7:] if url.lower().startswith("file://") else url
+                if os.path.isfile(local_t):
+                    try:
+                        with open(local_t, "rb") as tf:
+                            suggested = parse_torrent_bytes(tf.read())["name"]
+                    except Exception:
+                        suggested = os.path.splitext(os.path.basename(local_t))[0]
+                else:
+                    suggested = os.path.splitext(os.path.basename(url.split("?")[0]))[0] or "Torrent Download"
+            suggested = sanitize_filename(suggested)
+            detected_cat = category or "Torrent"
+        else:
+            suggested = filename or os.path.basename(url.split("?")[0]) or "download"
+            suggested = sanitize_filename(suggested)
+            detected_cat = category or (
+                "Document"
+                if is_sub
+                else ("Video" if auto_is_video else get_category_for_filename(suggested))
+            )
         save_path = os.path.join(target_folder, suggested)
 
         task = {
@@ -282,7 +318,7 @@ class DownloadManager:
         job_ids: List[str] = []
         for item in items:
             url = str(item.get("url", "")).strip()
-            if not url.startswith(("http://", "https://")):
+            if not is_valid_download_source(url):
                 continue
             tid = self.enqueue(
                 url=url,
@@ -299,16 +335,19 @@ class DownloadManager:
         return job_ids
 
     def pause(self, task_id: str) -> None:
+        task = self.storage.get_task(task_id)
+        if not task or task.get("status") not in ("queued", "downloading"):
+            return
         with self._lock:
             downloader = self._active_downloaders.get(task_id)
-            if downloader and hasattr(downloader, "pause"):
-                downloader.pause()
-            elif downloader and hasattr(downloader, "cancel"):
-                downloader.cancel()
             live = self._live_state.get(task_id, {})
             if live:
                 live["speed"] = 0.0
                 live["status"] = "paused"
+        if downloader and hasattr(downloader, "pause"):
+            downloader.pause()
+        elif downloader and hasattr(downloader, "cancel"):
+            downloader.cancel()
         self.storage.update_task(task_id, status="paused", speed=0.0)
         self._notify_global()
 
@@ -384,13 +423,15 @@ class DownloadManager:
         return tid
 
     def cancel(self, task_id: str) -> None:
+        task = self.storage.get_task(task_id)
         with self._lock:
             downloader = self._active_downloaders.pop(task_id, None)
             self._active_queues.pop(task_id, None)
             self._live_state.pop(task_id, None)
-            if downloader:
-                downloader.cancel()
-        self.storage.update_task(task_id, status="cancelled", speed=0.0)
+        if downloader:
+            downloader.cancel()
+        if task and task.get("status") != "completed":
+            self.storage.update_task(task_id, status="cancelled", speed=0.0)
         self._notify_global()
 
     def delete(self, task_id: str, delete_file: bool = False) -> None:
@@ -405,7 +446,7 @@ class DownloadManager:
                     pass
         # Clean up any leftover .part/.novafetch staging files even if task was paused/errored
         temp_dir = os.path.join(tempfile.gettempdir(), "NovaFetch_temp")
-        for suffix in (".part", ".novafetch", ".novafetch.tmp"):
+        for suffix in (".part", ".novafetch", ".novafetch.tmp", ".torrent", ".nf_torrent.json", ".nf_torrent.json.tmp"):
             tp = os.path.join(temp_dir, f"{task_id}{suffix}")
             if os.path.exists(tp):
                 try:
@@ -448,6 +489,87 @@ class DownloadManager:
                 if live and t["status"] == "downloading":
                     t.update(live)
         return tasks
+
+    def get_live_task(self, task_id: str) -> Optional[Dict[str, Any]]:
+        """Fetch a single task merged with live in-memory progress."""
+        task = self.storage.get_task(task_id)
+        if not task:
+            return None
+        with self._lock:
+            live = self._live_state.get(task_id)
+            if live and task["status"] == "downloading":
+                task.update(live)
+        return task
+
+    def update_task_destination(
+        self,
+        task_id: str,
+        filename: Optional[str] = None,
+        save_folder: Optional[str] = None,
+    ) -> Optional[str]:
+        """Update target filename/folder even while downloading in background (or move if finished)."""
+        import shutil
+        from .utils import get_unique_filepath
+
+        task = self.storage.get_task(task_id)
+        if not task:
+            return None
+
+        old_path = task.get("save_path", "")
+        cur_folder = os.path.dirname(old_path) if old_path else self.downloads_folder
+        cur_name = task.get("filename") or os.path.basename(old_path) or "download"
+
+        new_folder = os.path.abspath(save_folder.strip()) if (save_folder and save_folder.strip()) else cur_folder
+        new_name = sanitize_filename(filename.strip()) if (filename and filename.strip()) else cur_name
+        try:
+            os.makedirs(new_folder, exist_ok=True)
+        except OSError:
+            return old_path
+        new_path = os.path.join(new_folder, new_name)
+
+        if os.path.normcase(old_path) == os.path.normcase(new_path):
+            return old_path
+
+        with self._lock:
+            dl = self._active_downloaders.get(task_id)
+            if dl is not None:
+                dl_lock = getattr(dl, "_lock", None)
+                if dl_lock is not None:
+                    with dl_lock:
+                        if hasattr(dl, "save_path"):
+                            dl.save_path = new_path
+                elif hasattr(dl, "save_path"):
+                    dl.save_path = new_path
+                if hasattr(dl, "save_dir"):
+                    dl.save_dir = new_folder
+                if hasattr(dl, "filename_template"):
+                    dl.filename_template = new_name
+                if hasattr(dl, "save_folder"):
+                    dl.save_folder = new_folder
+            live = self._live_state.get(task_id)
+            if live is not None:
+                live["save_path"] = new_path
+                live["filename"] = new_name
+                live["title"] = new_name
+
+        # If task already completed on disk while popup was open, move file cleanly
+        if task.get("status") == "completed" and old_path and os.path.exists(old_path):
+            dest = get_unique_filepath(new_path)
+            try:
+                shutil.move(old_path, dest)
+                new_path = dest
+                new_name = os.path.basename(dest)
+            except Exception:
+                return old_path
+
+        self.storage.update_task(
+            task_id,
+            save_path=new_path,
+            filename=new_name,
+            title=new_name,
+        )
+        self._notify_global()
+        return new_path
 
     def get_stats(self, tasks: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
         all_tasks = tasks if tasks is not None else self.get_live_tasks()
@@ -633,7 +755,7 @@ class DownloadManager:
                 if downloader:
                     if hasattr(downloader, "final_path") and downloader.final_path:
                         updates["save_path"] = downloader.final_path
-                        if os.path.exists(downloader.final_path):
+                        if os.path.isfile(downloader.final_path):
                             actual_bytes = os.path.getsize(downloader.final_path)
                             updates["file_size"] = actual_bytes
                             updates["downloaded_bytes"] = actual_bytes
@@ -683,7 +805,18 @@ class DownloadManager:
         self.storage.update_task(task_id, status="downloading", error_message="")
         self._notify_global()
 
-        if is_video:
+        if is_torrent_url(task["url"]):
+            save_folder = os.path.dirname(task["save_path"]) or self.downloads_folder
+            downloader = TorrentDownloader(
+                task_id=task_id,
+                source=task["url"],
+                save_folder=save_folder,
+                global_limiter=self.global_limiter,
+                task_limiter=task_limiter,
+                progress_callback=on_progress,
+                completion_callback=on_complete,
+            )
+        elif is_video:
             chosen_format = task.get("format_id")
             if chosen_format:
                 if chosen_format.isdigit():

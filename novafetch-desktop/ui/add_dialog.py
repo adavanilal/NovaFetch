@@ -12,11 +12,29 @@ import customtkinter as ctk
 from typing import Optional, Callable, Dict, Any, List
 
 try:
-    from engine.utils import is_video_url, get_default_downloads_folder, sanitize_filename, get_asset_path
+    from engine.utils import (
+        is_video_url,
+        is_torrent_url,
+        is_valid_download_source,
+        format_bytes,
+        get_default_downloads_folder,
+        sanitize_filename,
+        get_asset_path,
+    )
     from engine.video_downloader import probe_video_info
+    from engine.torrent_downloader import inspect_torrent_source
 except ImportError:
-    from ..engine.utils import is_video_url, get_default_downloads_folder, sanitize_filename, get_asset_path
+    from ..engine.utils import (
+        is_video_url,
+        is_torrent_url,
+        is_valid_download_source,
+        format_bytes,
+        get_default_downloads_folder,
+        sanitize_filename,
+        get_asset_path,
+    )
     from ..engine.video_downloader import probe_video_info
+    from ..engine.torrent_downloader import inspect_torrent_source
 
 
 class AddDownloadDialog(ctk.CTkToplevel):
@@ -92,7 +110,7 @@ class AddDownloadDialog(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             header,
-            text="HTTP/HTTPS & Universal Stream Extractor",
+            text="HTTP/HTTPS, Stream Extractor & BitTorrent",
             font=ctk.CTkFont(family="Segoe UI", size=11),
             text_color="#8E96A8",
         ).pack(side="left", pady=15)
@@ -102,15 +120,15 @@ class AddDownloadDialog(ctk.CTkToplevel):
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=24, pady=16)
 
-        # 1. URL Entry
-        ctk.CTkLabel(body, text="Download URL:", font=ctk.CTkFont(size=12, weight="bold"), text_color="#E2E8F0").pack(anchor="w", pady=(0, 4))
+        # 1. URL / Magnet / .torrent Entry
+        ctk.CTkLabel(body, text="Download URL, Magnet Link, or .torrent File:", font=ctk.CTkFont(size=12, weight="bold"), text_color="#E2E8F0").pack(anchor="w", pady=(0, 4))
 
         url_row = ctk.CTkFrame(body, fg_color="transparent")
         url_row.pack(fill="x", pady=(0, 10))
 
         self.url_entry = ctk.CTkEntry(
             url_row,
-            placeholder_text="Paste http:// or https:// link (YouTube, HLS, ZIP, ISO, MP4...)",
+            placeholder_text="Paste http(s)://, magnet:?xt=..., or pick a .torrent file",
             height=36,
             corner_radius=8,
             fg_color=bg_input,
@@ -123,7 +141,7 @@ class AddDownloadDialog(ctk.CTkToplevel):
         if not initial_url:
             try:
                 clip = self.clipboard_get().strip()
-                if clip.startswith(("http://", "https://")):
+                if is_valid_download_source(clip):
                     initial_url = clip
             except Exception:
                 pass
@@ -134,7 +152,7 @@ class AddDownloadDialog(ctk.CTkToplevel):
         self.probe_btn = ctk.CTkButton(
             url_row,
             text="Inspect",
-            width=88,
+            width=78,
             height=36,
             corner_radius=8,
             fg_color="#6366F1",
@@ -143,6 +161,18 @@ class AddDownloadDialog(ctk.CTkToplevel):
             command=self._on_probe_click,
         )
         self.probe_btn.pack(side="right")
+
+        ctk.CTkButton(
+            url_row,
+            text="🧲 .torrent",
+            width=84,
+            height=36,
+            corner_radius=8,
+            fg_color=btn_subtle,
+            hover_color=btn_hover,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self._on_browse_torrent_click,
+        ).pack(side="right", padx=(0, 6))
 
         # 2. Info Box
         self.info_box = ctk.CTkFrame(
@@ -303,6 +333,23 @@ class AddDownloadDialog(ctk.CTkToplevel):
             self._prefill_filename(initial_url)
 
     def _prefill_filename(self, url: str) -> None:
+        if is_torrent_url(url):
+            if url.lower().startswith(("http://", "https://")):
+                # Avoid blocking the Tkinter UI thread on remote HTTP .torrent fetch
+                suggested = os.path.basename(url.split("?")[0])
+                if suggested:
+                    self.filename_entry.delete(0, "end")
+                    self.filename_entry.insert(0, sanitize_filename(os.path.splitext(suggested)[0]))
+                self._on_probe_click()
+                return
+            try:
+                info = inspect_torrent_source(url)
+                if info.get("name"):
+                    self.filename_entry.delete(0, "end")
+                    self.filename_entry.insert(0, sanitize_filename(info["name"]))
+                    return
+            except Exception:
+                pass
         if not is_video_url(url):
             suggested = os.path.basename(url.split("?")[0])
             if suggested and "." in suggested:
@@ -310,7 +357,12 @@ class AddDownloadDialog(ctk.CTkToplevel):
                 self.filename_entry.insert(0, sanitize_filename(suggested))
 
     def _check_url_type(self, url: str) -> None:
-        if is_video_url(url):
+        if is_torrent_url(url):
+            self.info_lbl.configure(
+                text="🧲 BitTorrent / Magnet detected. Click 'Inspect' to preview or 'Start Download' to join swarm.",
+                text_color="#C4B5FD",
+            )
+        elif is_video_url(url):
             self.info_lbl.configure(
                 text="🎬 Video Platform/Stream detected. Click 'Inspect' to pick a quality or start directly.",
                 text_color="#38BDF8",
@@ -321,6 +373,18 @@ class AddDownloadDialog(ctk.CTkToplevel):
                 text_color="#34D399",
             )
 
+    def _on_browse_torrent_click(self) -> None:
+        chosen = filedialog.askopenfilename(
+            title="Select .torrent File",
+            filetypes=[("Torrent files", "*.torrent"), ("All files", "*.*")],
+        )
+        if chosen:
+            self.url_entry.delete(0, "end")
+            self.url_entry.insert(0, chosen)
+            self._check_url_type(chosen)
+            self._prefill_filename(chosen)
+            self._on_probe_click()
+
     def _on_browse_click(self) -> None:
         chosen = filedialog.askdirectory(initialdir=self.save_folder)
         if chosen:
@@ -330,9 +394,9 @@ class AddDownloadDialog(ctk.CTkToplevel):
 
     def _on_probe_click(self) -> None:
         url = self.url_entry.get().strip()
-        if not url.startswith(("http://", "https://")):
+        if not is_valid_download_source(url):
             self.info_lbl.configure(
-                text="⚠ Please enter a valid http:// or https:// URL.",
+                text="⚠ Please enter an http(s):// URL, magnet:? link, or valid .torrent file.",
                 text_color="#F87171",
             )
             return
@@ -341,6 +405,15 @@ class AddDownloadDialog(ctk.CTkToplevel):
         self.probe_btn.configure(state="disabled")
 
         def _worker():
+            if is_torrent_url(url):
+                try:
+                    tinfo = inspect_torrent_source(url)
+                    if not self._closed:
+                        self.after(0, lambda: self._update_probe_torrent(tinfo))
+                except Exception as exc:
+                    if not self._closed:
+                        self.after(0, lambda: self._update_probe_error(str(exc)))
+                return
             is_vid = is_video_url(url)
             if is_vid:
                 info = probe_video_info(url)
@@ -352,6 +425,26 @@ class AddDownloadDialog(ctk.CTkToplevel):
                     self.after(0, lambda: self._update_probe_direct(suggested))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _update_probe_torrent(self, info: Dict[str, Any]) -> None:
+        if self._closed:
+            return
+        self.probe_btn.configure(state="normal")
+        name = info.get("name") or "Torrent"
+        if not self.filename_entry.get().strip():
+            self.filename_entry.insert(0, sanitize_filename(name))
+        size_txt = format_bytes(info.get("total_size", 0)) if info.get("total_size") else "Metadata via peers"
+        files_txt = f"{info.get('num_files', 0)} file(s)" if info.get("num_files") else "Magnet swarm"
+        self.info_lbl.configure(
+            text=f"🧲 {name}\nHash: {info.get('info_hash', '')[:16]}... • {size_txt} • {files_txt} • {info.get('trackers', 0)} tracker(s)",
+            text_color="#C4B5FD",
+        )
+
+    def _update_probe_error(self, msg: str) -> None:
+        if self._closed:
+            return
+        self.probe_btn.configure(state="normal")
+        self.info_lbl.configure(text=f"⚠ Inspect failed: {msg[:110]}", text_color="#F87171")
 
     def _update_probe_video(self, info: Dict[str, Any]) -> None:
         if self._closed:
@@ -399,9 +492,9 @@ class AddDownloadDialog(ctk.CTkToplevel):
 
     def _on_start_click(self) -> None:
         url = self.url_entry.get().strip()
-        if not url.startswith(("http://", "https://")):
+        if not is_valid_download_source(url):
             self.info_lbl.configure(
-                text="⚠ Invalid URL. Please enter an http:// or https:// address.",
+                text="⚠ Invalid source. Enter http(s)://, magnet:?xt=urn:btih:..., or pick a .torrent file.",
                 text_color="#F87171",
             )
             return

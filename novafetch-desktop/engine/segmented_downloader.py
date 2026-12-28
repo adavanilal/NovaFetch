@@ -387,7 +387,9 @@ class SegmentedDownloader:
                     return
 
                 os.makedirs(os.path.dirname(self.save_path), exist_ok=True)
-                target_path = get_unique_filepath(self.save_path)
+                with self._lock:
+                    desired_path = self.save_path
+                target_path = get_unique_filepath(desired_path)
                 shutil.move(self.part_path, target_path)
                 self.final_path = target_path
                 self.final_filename = os.path.basename(target_path)
@@ -480,15 +482,29 @@ class SegmentedDownloader:
             time.sleep(0.25)
 
         for t in threads:
-            t.join(timeout=2.0)
+            t.join(timeout=5.0)
 
         self._emit_progress(force=True)
 
     def _worker_loop(self, initial_segment: SegmentState) -> None:
         seg: Optional[SegmentState] = initial_segment
+        retries_used: Dict[int, int] = {}
         while seg is not None:
             ok = self._download_segment(seg)
-            if not ok or self.is_stopped() or self.is_paused() or self._abort_workers.is_set():
+            if not ok:
+                if (
+                    self.is_stopped()
+                    or self.is_paused()
+                    or self._abort_workers.is_set()
+                    or self._expired_error
+                    or self._fallback_single_stream
+                ):
+                    return
+                attempts = retries_used.get(seg.index, 0)
+                if attempts < 2 and seg.status == "failed" and not str(seg.error or "").startswith("HTTP 4"):
+                    retries_used[seg.index] = attempts + 1
+                    time.sleep(0.4 * (attempts + 1))
+                    continue
                 return
             seg = self._steal_work()
 
@@ -608,11 +624,27 @@ class SegmentedDownloader:
         mode = "wb"
         start_byte = 0
         if os.path.exists(self.part_path) and self.accepts_ranges:
-            start_byte = os.path.getsize(self.part_path)
-            if start_byte > 0 and (self.file_size == 0 or start_byte < self.file_size):
-                headers["Range"] = f"bytes={start_byte}-"
-                mode = "ab"
-                self.downloaded_bytes = start_byte
+            etag_ok = True
+            if os.path.exists(self.meta_path):
+                try:
+                    with open(self.meta_path, "r", encoding="utf-8") as mf:
+                        saved = json.load(mf)
+                    if self.etag and saved.get("etag") and saved["etag"] != self.etag:
+                        etag_ok = False
+                    if self.last_modified and saved.get("last_modified") and saved["last_modified"] != self.last_modified:
+                        etag_ok = False
+                    if self.file_size > 0 and saved.get("file_size") and saved["file_size"] != self.file_size:
+                        etag_ok = False
+                except Exception:
+                    etag_ok = False
+            if etag_ok:
+                start_byte = os.path.getsize(self.part_path)
+                if start_byte > 0 and (self.file_size == 0 or start_byte < self.file_size):
+                    headers["Range"] = f"bytes={start_byte}-"
+                    mode = "ab"
+                    self.downloaded_bytes = start_byte
+            else:
+                self._cleanup_temp_files()
 
         with requests.get(self.url, headers=headers, stream=True, timeout=30) as resp:
             if resp.status_code in (403, 410):

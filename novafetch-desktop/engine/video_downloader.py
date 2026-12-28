@@ -243,7 +243,6 @@ class VideoDownloader:
             "progress_hooks": [self._progress_hook],
             "quiet": True,
             "no_warnings": True,
-            "nocheckcertificate": True,
             "noplaylist": True,
         }
         rate_limit = self._effective_ratelimit()
@@ -289,16 +288,16 @@ class VideoDownloader:
 
                 ydl.download([self.url])
 
-            if not os.path.exists(self.final_path):
+            if self.final_path and not os.path.exists(self.final_path):
                 clean_target = re.sub(r"\.f\d+\.[a-zA-Z0-9]+$", "", self.final_path)
                 for ext in [".mp4", ".mkv", ".webm", ".m4a", ".mp3", ""]:
                     cand = clean_target + ext
-                    if os.path.exists(cand):
+                    if cand and os.path.exists(cand):
                         self.final_path = cand
                         self.final_filename = os.path.basename(cand)
                         break
 
-            if not os.path.exists(self.final_path) and self.video_title:
+            if (not self.final_path or not os.path.exists(self.final_path)) and self.video_title:
                 for ext in [".mp4", ".mkv", ".webm", ".m4a", ".mp3"]:
                     cand = os.path.join(self.save_dir, f"{self.video_title}{ext}")
                     if os.path.exists(cand):

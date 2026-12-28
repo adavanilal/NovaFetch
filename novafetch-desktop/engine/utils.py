@@ -10,7 +10,9 @@ import re
 import sys
 import time
 import hashlib
+import secrets
 import threading
+from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse, unquote
 
@@ -116,7 +118,40 @@ def is_video_platform_url(url: str) -> bool:
     return False
 
 
+def is_torrent_url(url: str) -> bool:
+    """Return True for magnet:? URIs, .torrent HTTP URLs, or local .torrent file paths."""
+    if not url:
+        return False
+    low = url.strip().lower()
+    if low.startswith("magnet:?"):
+        return True
+    clean = low.split("?")[0].split("#")[0]
+    if clean.endswith(".torrent"):
+        return True
+    if low.startswith("file://") and clean.endswith(".torrent"):
+        return True
+    return False
+
+
+def is_valid_download_source(url: str) -> bool:
+    """Validate whether `url` is a supported HTTP/HTTPS, magnet:?, or local .torrent source."""
+    if not url:
+        return False
+    stripped = url.strip()
+    low = stripped.lower()
+    if low.startswith(("http://", "https://")):
+        return True
+    if low.startswith("magnet:?") and "xt=urn:btih:" in low:
+        return True
+    local = stripped[7:] if low.startswith("file://") else stripped
+    if local.lower().endswith(".torrent") and os.path.isfile(local):
+        return True
+    return False
+
+
 def is_video_url(url: str) -> bool:
+    if is_torrent_url(url):
+        return False
     if is_video_platform_url(url):
         return True
     try:
@@ -148,6 +183,69 @@ def get_asset_path(filename: str) -> Optional[str]:
         if os.path.exists(path):
             return path
     return None
+
+
+def get_bridge_token_path() -> str:
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    return os.path.join(base, "NovaFetch", "bridge.token")
+
+
+def get_or_create_bridge_token() -> str:
+    """Return shared secret token authenticating local bridge requests."""
+    env_tok = os.environ.get("NOVAFETCH_BRIDGE_TOKEN", "").strip()
+    if env_tok:
+        return env_tok
+    token_path = get_bridge_token_path()
+    try:
+        if os.path.isfile(token_path):
+            with open(token_path, "r", encoding="utf-8") as f:
+                existing = f.read().strip()
+            if len(existing) >= 16:
+                return existing
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(32)
+    try:
+        os.makedirs(os.path.dirname(token_path), exist_ok=True)
+        with open(token_path, "w", encoding="utf-8") as f:
+            f.write(token)
+        try:
+            os.chmod(token_path, 0o600)
+        except OSError:
+            pass
+    except OSError:
+        pass
+    return token
+
+
+def is_safe_save_folder(folder: str) -> bool:
+    """Prevent untrusted callers from directing downloads into Startup or system dirs."""
+    if not folder or not isinstance(folder, str):
+        return False
+    try:
+        resolved = Path(folder).expanduser().resolve()
+    except (OSError, ValueError):
+        return False
+    low = str(resolved).lower().replace("/", "\\")
+    blocked_markers = (
+        "\\start menu\\programs\\startup",
+        "\\windows\\system32",
+        "\\windows\\syswow64",
+        "\\program files\\",
+        "\\program files (x86)\\",
+    )
+    if any(m in low for m in blocked_markers):
+        return False
+    allowed_roots = [Path.home().resolve()]
+    import tempfile
+    allowed_roots.append(Path(tempfile.gettempdir()).resolve())
+    for root in allowed_roots:
+        try:
+            resolved.relative_to(root)
+            return True
+        except ValueError:
+            continue
+    return False
 
 
 class RateLimiter:

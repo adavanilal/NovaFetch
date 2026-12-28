@@ -81,16 +81,35 @@ def send_message(payload: dict) -> None:
 
 # ── Daemon communication ──────────────────────────────────────────────────────
 
+def _read_bridge_token() -> str:
+    env_tok = os.environ.get("NOVAFETCH_BRIDGE_TOKEN", "").strip()
+    if env_tok:
+        return env_tok
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    tok_path = os.path.join(base, "NovaFetch", "bridge.token")
+    try:
+        if os.path.isfile(tok_path):
+            with open(tok_path, "r", encoding="utf-8") as f:
+                return f.read().strip()
+    except OSError:
+        pass
+    return ""
+
+
 def call_daemon(path: str, payload: dict, timeout: int = 5) -> dict:
     """
     POST JSON payload to the NovaFetch daemon and return its JSON response.
     Raises urllib.error.URLError / HTTPError if the daemon is not reachable or errors.
     """
     body = json.dumps(payload).encode("utf-8")
+    headers = {"Content-Type": "application/json", "X-NovaFetch-Host": str(HOST_VERSION)}
+    token = _read_bridge_token()
+    if token:
+        headers["X-NovaFetch-Token"] = token
     req = urllib.request.Request(
         url=DAEMON_URL + path,
         data=body,
-        headers={"Content-Type": "application/json", "X-NovaFetch-Host": str(HOST_VERSION)},
+        headers=headers,
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -141,11 +160,16 @@ def _normalize_enqueue_item(msg: dict) -> dict:
     }
 
 
+def _is_supported_source(url: str) -> bool:
+    low = url.strip().lower()
+    return low.startswith(("http://", "https://")) or (low.startswith("magnet:?") and "xt=urn:btih:" in low)
+
+
 def handle_enqueue(msg: dict) -> dict:
     """Validate the download payload and forward it to the NovaFetch daemon."""
     url = msg.get("url", "").strip()
-    if not url.startswith(("http://", "https://")):
-        return {"ok": False, "error": "invalid_url", "detail": "URL must start with http:// or https://"}
+    if not _is_supported_source(url):
+        return {"ok": False, "error": "invalid_url", "detail": "URL must be http://, https://, or magnet:?btih"}
 
     job_payload = _normalize_enqueue_item(msg)
 
@@ -172,11 +196,11 @@ def handle_enqueue_batch(msg: dict) -> dict:
         if not isinstance(item, dict):
             continue
         url = str(item.get("url", "")).strip()
-        if url.startswith(("http://", "https://")):
+        if _is_supported_source(url):
             valid_items.append(_normalize_enqueue_item(item))
 
     if not valid_items:
-        return {"ok": False, "error": "invalid_url", "detail": "No valid http/https URLs in batch"}
+        return {"ok": False, "error": "invalid_url", "detail": "No valid http/https/magnet URLs in batch"}
 
     try:
         response = call_daemon(ENQUEUE_BATCH_PATH, {"items": valid_items})

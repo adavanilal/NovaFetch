@@ -5,6 +5,7 @@ Listens on 127.0.0.1:7878 for download, batch, and refresh-url payloads
 forwarded by the Native Messaging host or browser extension.
 """
 
+import hmac
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,6 +13,11 @@ from urllib.parse import urlparse
 from typing import Optional, Callable, TYPE_CHECKING
 
 from . import __version__
+from .utils import (
+    is_valid_download_source,
+    get_or_create_bridge_token,
+    is_safe_save_folder,
+)
 
 if TYPE_CHECKING:
     from .manager import DownloadManager
@@ -22,6 +28,8 @@ MAX_BODY_BYTES = 5 * 1024 * 1024  # 5 MB
 class NovaFetchRequestHandler(BaseHTTPRequestHandler):
     manager: Optional["DownloadManager"] = None
     on_focus: Optional[Callable[[], None]] = None
+    on_enqueue: Optional[Callable[[str], None]] = None
+    auth_token: str = ""
 
     def log_message(self, fmt, *args):
         pass
@@ -31,11 +39,25 @@ class NovaFetchRequestHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-NovaFetch-Host")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
+
+    def _is_authorized(self) -> bool:
+        expected = self.auth_token or ""
+        if not expected:
+            return False
+        provided = (self.headers.get("X-NovaFetch-Token") or "").strip()
+        if not provided:
+            return False
+        return hmac.compare_digest(provided, expected)
+
+    @staticmethod
+    def _redact_task(task: dict) -> dict:
+        redacted = dict(task)
+        redacted.pop("cookies", None)
+        return redacted
 
     def _read_json_body(self) -> Optional[dict]:
         raw_len = self.headers.get("Content-Length", "0")
@@ -63,10 +85,8 @@ class NovaFetchRequestHandler(BaseHTTPRequestHandler):
             return None
 
     def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-NovaFetch-Host")
+        # Reject cross-origin browser preflights; only local native clients may call the bridge.
+        self.send_response(403)
         self.end_headers()
 
     def do_POST(self):
@@ -74,6 +94,10 @@ class NovaFetchRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/ping":
             self._send_json({"ok": True, "daemon": "novafetch-desktop", "version": __version__})
+            return
+
+        if not self._is_authorized():
+            self._send_json({"ok": False, "error": "unauthorized"}, 401)
             return
 
         if path == "/focus":
@@ -100,23 +124,40 @@ class NovaFetchRequestHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "empty_body"}, 400)
                 return
             url = str(body.get("url", "")).strip()
-            if not url.startswith(("http://", "https://")):
+            if not is_valid_download_source(url):
                 self._send_json({"ok": False, "error": "invalid_url"}, 400)
+                return
+
+            raw_folder = body.get("saveFolder") or None
+            if raw_folder is not None and not is_safe_save_folder(str(raw_folder)):
+                self._send_json({"ok": False, "error": "invalid_save_folder"}, 400)
+                return
+
+            try:
+                connections = int(body.get("connections", 4) or 4)
+                speed_limit = int(body.get("speedLimit", 0) or 0)
+            except (ValueError, TypeError):
+                self._send_json({"ok": False, "error": "invalid_params"}, 400)
                 return
 
             task_id = self.manager.enqueue(
                 url=url,
                 filename=body.get("suggestedFilename") or None,
-                save_folder=body.get("saveFolder") or None,
-                num_connections=int(body.get("connections", 4) or 4),
+                save_folder=raw_folder,
+                num_connections=connections,
                 referrer=body.get("referrer", ""),
                 cookies=body.get("cookies", ""),
                 user_agent=body.get("userAgent", ""),
                 format_id=body.get("formatId") or None,
                 is_video=body.get("isVideo"),
                 queue_name=body.get("queueName") or "Main Queue",
-                speed_limit=int(body.get("speedLimit", 0) or 0),
+                speed_limit=speed_limit,
             )
+            if self.on_enqueue is not None:
+                try:
+                    self.on_enqueue(task_id)
+                except Exception:
+                    pass
             self._send_json({"ok": True, "jobId": task_id, "source": "desktop-app"})
             return
 
@@ -134,7 +175,7 @@ class NovaFetchRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/refresh-url":
             url = str(body.get("url", "")).strip()
-            if not url.startswith(("http://", "https://")):
+            if not url.lower().startswith(("http://", "https://")):
                 self._send_json({"ok": False, "error": "invalid_url"}, 400)
                 return
             refreshed_id = self.manager.refresh_task_url(
@@ -156,9 +197,13 @@ class NovaFetchRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
 
+        if not self._is_authorized():
+            self._send_json({"ok": False, "error": "unauthorized"}, 401)
+            return
+
         if path == "/jobs":
             if self.manager:
-                tasks = self.manager.get_live_tasks()
+                tasks = [self._redact_task(t) for t in self.manager.get_live_tasks()]
                 self._send_json(tasks)
             else:
                 self._send_json([])
@@ -169,7 +214,7 @@ class NovaFetchRequestHandler(BaseHTTPRequestHandler):
             if self.manager:
                 task = self.manager.storage.get_task(job_id)
                 if task:
-                    self._send_json(task)
+                    self._send_json(self._redact_task(task))
                     return
             self._send_json({"ok": False, "error": "not_found"}, 404)
             return
@@ -184,11 +229,15 @@ class BridgeServer:
         host: str = "127.0.0.1",
         port: int = 7878,
         on_focus: Optional[Callable[[], None]] = None,
+        on_enqueue: Optional[Callable[[str], None]] = None,
+        auth_token: Optional[str] = None,
     ):
         self.manager = manager
         self.host = host
         self.port = port
         self.on_focus = on_focus
+        self.on_enqueue = on_enqueue
+        self.auth_token = auth_token if auth_token is not None else get_or_create_bridge_token()
         self.server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
         self.is_bound: bool = False
@@ -198,10 +247,14 @@ class BridgeServer:
         # Subclass per server instance so multiple BridgeServers in tests don't collide on class attribute
         manager_ref = self.manager
         focus_ref = staticmethod(self.on_focus) if self.on_focus else None
+        enqueue_ref = staticmethod(self.on_enqueue) if self.on_enqueue else None
+        token_ref = self.auth_token
 
         class _BoundHandler(NovaFetchRequestHandler):
             manager = manager_ref
             on_focus = focus_ref
+            on_enqueue = enqueue_ref
+            auth_token = token_ref
 
         try:
             self.server = ThreadingHTTPServer((self.host, self.port), _BoundHandler)

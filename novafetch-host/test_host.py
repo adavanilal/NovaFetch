@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-NovaFetch Host Test Suite - v1.1.0
+NovaFetch Host Test Suite - v1.2.0
 ==================================
 Tests the native messaging host wire format, offline error reporting,
 and live daemon forwarding (enqueue, enqueue_batch, refresh_url).
@@ -68,7 +68,7 @@ class _MockDaemonHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
         if self.path == "/ping":
-            resp = {"ok": True, "version": "1.1.0"}
+            resp = {"ok": True, "version": "1.2.0"}
         elif self.path == "/enqueue":
             resp = {"ok": True, "jobId": "nf-mock123"}
         elif self.path == "/enqueue-batch":
@@ -198,7 +198,7 @@ def run_tests():
     failed = 0
     sep = "-" * 60
     print(f"\n{sep}")
-    print("  NovaFetch Host Test Suite - v1.1.0")
+    print("  NovaFetch Host Test Suite - v1.2.0")
     print(f"  Host: {HOST_PY}")
     print(f"{sep}\n")
 

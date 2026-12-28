@@ -41,6 +41,7 @@ try:
         get_default_downloads_folder,
         compute_file_hash,
         get_asset_path,
+        is_torrent_url,
     )
 except ImportError:
     from ..engine import __version__
@@ -55,9 +56,11 @@ except ImportError:
         get_default_downloads_folder,
         compute_file_hash,
         get_asset_path,
+        is_torrent_url,
     )
 
 from .add_dialog import AddDownloadDialog
+from .confirm_dialog import DownloadConfirmationPopup
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
@@ -79,7 +82,7 @@ TASK_SPEED_PRESETS: Dict[str, int] = {
 }
 
 CLIPBOARD_DOWNLOAD_RE = re.compile(
-    r"^https?://.+(\.(zip|rar|7z|tar|gz|exe|msi|iso|mp4|mkv|webm|mp3|m4a|pdf|m3u8|mpd)(\?.*)?|(youtube\.com/watch|youtu\.be/|vimeo\.com/))",
+    r"^(magnet:\?xt=urn:btih:.+|https?://.+(\.(zip|rar|7z|tar|gz|exe|msi|iso|mp4|mkv|webm|mp3|m4a|pdf|m3u8|mpd|torrent)(\?.*)?|(youtube\.com/watch|youtu\.be/|vimeo\.com/)))",
     re.IGNORECASE,
 )
 
@@ -132,6 +135,7 @@ CATEGORY_STYLES: Dict[str, Tuple[str, str, str, str]] = {
     "Compressed": ("📦", "#172B3F", "#7DD3FC", "ARCHIVE"),
     "Program": ("💾", "#152F27", "#6EE7B7", "APP"),
     "Document": ("📁", "#23263A", "#A5B4FC", "DOC"),
+    "Torrent": ("🧲", "#261D42", "#DDD6FE", "TORRENT"),
     "Other": ("📄", "#222632", "#CBD5E1", "FILE"),
 }
 
@@ -584,7 +588,8 @@ class DownloadCard(ctk.CTkFrame):
         )
         self.eta_lbl.pack(side="left")
 
-        method_str = "🎬 Stream Extractor" if is_video else f"⚡ {task.get('connections', 4)} segs"
+        is_torr = cat == "Torrent" or is_torrent_url(self.url)
+        method_str = "🧲 BitTorrent Swarm" if is_torr else ("🎬 Stream Extractor" if is_video else f"⚡ {task.get('connections', 4)} segs")
         qname = task.get("queue_name", "Main Queue")
         self.method_lbl = ctk.CTkLabel(
             bot_row,
@@ -704,6 +709,10 @@ class DownloadCard(ctk.CTkFrame):
         algo = "md5" if len(expected) == 32 else "sha256"
         self.hash_result_lbl.configure(text=f"Computing {algo.upper()}...", text_color="#F59E0B")
 
+        def _set_hash_msg(msg: str, col: str) -> None:
+            if self.winfo_exists():
+                self.hash_result_lbl.configure(text=msg, text_color=col)
+
         def _worker():
             try:
                 digest = compute_file_hash(target, algo)
@@ -714,9 +723,10 @@ class DownloadCard(ctk.CTkFrame):
                 else:
                     msg = f"{algo.upper()}: {digest}"
                     col = "#38BDF8"
-                self.after(0, lambda: self.hash_result_lbl.configure(text=msg, text_color=col))
+                self.after(0, lambda: _set_hash_msg(msg, col))
             except Exception as exc:
-                self.after(0, lambda: self.hash_result_lbl.configure(text=f"Error: {exc}", text_color="#F87171"))
+                err_msg = f"Error: {exc}"
+                self.after(0, lambda: _set_hash_msg(err_msg, "#F87171"))
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -947,10 +957,15 @@ class DownloadCard(ctk.CTkFrame):
             self.clipboard_clear()
             self.clipboard_append(self.url)
             self.url_lbl.configure(text="✓ Copied URL to clipboard!", text_color="#10B981")
-            self.after(2000, lambda: self.url_lbl.configure(
-                text=f"🔗 {self.url if len(self.url) <= 85 else self.url[:82] + '...'}",
-                text_color="#38BDF8",
-            ))
+
+            def _restore():
+                if self.winfo_exists():
+                    self.url_lbl.configure(
+                        text=f"🔗 {self.url if len(self.url) <= 85 else self.url[:82] + '...'}",
+                        text_color="#38BDF8",
+                    )
+
+            self.after(2000, _restore)
 
 
 class NovaFetchApp(ctk.CTk):
@@ -969,6 +984,7 @@ class NovaFetchApp(ctk.CTk):
         self.bridge = BridgeServer(
             manager=self.manager,
             on_focus=lambda: self.after(0, self._show_from_tray),
+            on_enqueue=lambda tid: self.after(0, lambda t=tid: self._open_confirmation_popup(t)),
         )
         self.bridge.start()
 
@@ -1279,6 +1295,7 @@ class NovaFetchApp(ctk.CTk):
             ("Program", "💾 Programs"),
             ("Music", "🎵 Music"),
             ("Compressed", "📦 Compressed"),
+            ("Torrent", "🧲 Torrents"),
         ]
         self.cat_buttons = {}
         for cat_key, cat_label in categories:
@@ -1577,6 +1594,14 @@ class NovaFetchApp(ctk.CTk):
                 "NovaFetch",
                 f"Failed to pair Extension ID:\n{res.get('error')}",
             )
+
+    def _open_confirmation_popup(self, task_id: str) -> None:
+        if self._is_quitting:
+            return
+        try:
+            DownloadConfirmationPopup(self, self.manager, task_id)
+        except Exception:
+            pass
 
     def _open_add_dialog(self, initial_url: str = "") -> None:
         AddDownloadDialog(

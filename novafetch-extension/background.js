@@ -37,13 +37,32 @@ async function getSettings() {
   }
 }
 
+function safeTabSendMessage(tabId, message) {
+  try {
+    const maybePromise = chrome.tabs.sendMessage(tabId, message);
+    if (maybePromise && typeof maybePromise.then === "function") {
+      return maybePromise.catch(() => null);
+    }
+  } catch {}
+  return Promise.resolve(null);
+}
+
+function safeTabGet(tabId) {
+  try {
+    const maybePromise = chrome.tabs.get(tabId);
+    if (maybePromise && typeof maybePromise.then === "function") {
+      return maybePromise.catch(() => null);
+    }
+  } catch {}
+  return Promise.resolve(null);
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function cleanTitle(raw) {
   if (!raw) return "";
   let t = raw;
-  t = t.replace(/^100xDevs\s*(Learner\s*Account)?\s*[-–|:]\s*/i, "");
-  t = t.replace(/\s*[-–|:]\s*(YouTube|100xDevs.*)$/i, "");
+  t = t.replace(/\s*[-–|:]\s*(YouTube|Vimeo)\s*$/i, "");
   t = t.replace(/[\/\\]/g, "-");
   t = t.replace(/[|:]/g, " - ");
   t = t.replace(/[<>"?*\x00-\x1f]/g, "");
@@ -54,8 +73,6 @@ function cleanTitle(raw) {
 }
 
 const GENERIC_TITLES = new Set([
-  "100xdevs learner account",
-  "100xdevs",
   "youtube",
   "vimeo",
   "video",
@@ -66,6 +83,33 @@ const GENERIC_TITLES = new Set([
   "notes",
   "all notes",
 ]);
+
+function getOutputExtension(item) {
+  if (!item) return "mp4";
+  const fmt = String(item.format || "").toLowerCase();
+  if (item.type === "subtitle" || ["vtt", "srt", "ttml"].includes(fmt)) {
+    return ["vtt", "srt", "ttml"].includes(fmt) ? fmt : "vtt";
+  }
+  if (item.type === "audio" || ["m4a", "mp3", "opus", "aac", "wav", "flac"].includes(fmt)) {
+    return ["m4a", "mp3", "opus", "aac", "wav", "flac"].includes(fmt) ? fmt : "m4a";
+  }
+  if (["mkv", "webm", "mov"].includes(fmt)) return fmt;
+  return "mp4";
+}
+
+function buildStreamDedupKey(item, rawUrl = "") {
+  const itag = String(item?.itag || "");
+  if (itag && !["m3u8", "mpd", "mp4", "mkv", "webm", "stream", "video-stream", "audio-stream", "sub-generic", "vtt", "HLS", "DASH"].includes(itag)) {
+    return `${item.type}_${itag}`;
+  }
+  const u = rawUrl || item?.url || "";
+  try {
+    const parsed = new URL(u);
+    return `${item.type}_${parsed.origin}${parsed.pathname}${parsed.search}`;
+  } catch {
+    return `${item.type}_${u}`;
+  }
+}
 
 function isGenericTitle(str) {
   if (!str) return true;
@@ -122,6 +166,57 @@ const ITAG_MAP = {
 
 function classifyMedia(url, headers) {
   const urlLower = url.toLowerCase();
+  const ctype = getHeader(headers, "content-type").toLowerCase();
+
+  // Check Content-Type FIRST so disguised playlists/streams (.txt/.png/extensionless) aren't skipped
+  if (ctype.includes("application/vnd.apple.mpegurl") || ctype.includes("application/x-mpegurl")) {
+    const q = extractQuality(url);
+    return {
+      type: "video",
+      format: "m3u8",
+      label: q ? `🎬 Video (${q} HLS)` : "🎬 Video (HLS Stream)",
+      quality: q || "HLS",
+      itag: q || "m3u8",
+    };
+  }
+  if (ctype.includes("application/dash+xml")) {
+    return {
+      type: "video",
+      format: "mpd",
+      label: "🎬 Video (DASH Stream .mpd)",
+      quality: "DASH",
+      itag: "mpd",
+    };
+  }
+  if (ctype.startsWith("video/") && !ctype.includes("mp2t")) {
+    if (urlLower.includes(".ts") || urlLower.includes(".m4s")) return null;
+    const ext = ctype.includes("webm") ? "mkv" : "mp4";
+    return {
+      type: "video",
+      format: ext,
+      label: "🎬 Video Stream",
+      quality: ext.toUpperCase(),
+      itag: "video-stream",
+    };
+  }
+  if (ctype.startsWith("audio/")) {
+    return {
+      type: "audio",
+      format: ctype.includes("mpeg") ? "mp3" : "m4a",
+      label: "🎵 Audio Stream",
+      quality: "Audio",
+      itag: "audio-stream",
+    };
+  }
+  if (ctype.includes("text/vtt") || ctype.includes("subrip")) {
+    return {
+      type: "subtitle",
+      format: "vtt",
+      label: "💬 Subtitles",
+      quality: "Subtitles",
+      itag: "vtt",
+    };
+  }
 
   if (/\.(js|css|html|png|jpg|jpeg|gif|svg|woff2?|json)(\?|$)/i.test(url)) {
     return null;
@@ -145,16 +240,13 @@ function classifyMedia(url, headers) {
   }
 
   // 2. Generic Subtitles (.vtt, .srt, .ttml)
-  if (
-    urlLower.includes(".vtt") ||
-    urlLower.includes(".srt") ||
-    urlLower.includes(".ttml") ||
-    urlLower.includes("subtitles")
-  ) {
+  if (/\.(vtt|srt|ttml)(\?|#|$)/i.test(urlLower)) {
+    const subExtMatch = urlLower.match(/\.(vtt|srt|ttml)(\?|#|$)/i);
+    const subExt = subExtMatch ? subExtMatch[1].toLowerCase() : "vtt";
     return {
       type: "subtitle",
-      format: "vtt",
-      label: "💬 Subtitles (.vtt / .srt)",
+      format: subExt,
+      label: `💬 Subtitles (.${subExt})`,
       quality: "Subtitles",
       itag: "sub-generic",
     };
@@ -233,37 +325,6 @@ function classifyMedia(url, headers) {
     };
   }
 
-  const ctype = getHeader(headers, "content-type").toLowerCase();
-  if (ctype.includes("application/vnd.apple.mpegurl") || ctype.includes("application/x-mpegurl")) {
-    const q = extractQuality(url);
-    return {
-      type: "video",
-      format: "m3u8",
-      label: q ? `🎬 Video (${q} HLS)` : "🎬 Video (HLS Stream)",
-      quality: q || "HLS",
-      itag: q || "m3u8",
-    };
-  }
-  if (ctype.startsWith("video/")) {
-    if (urlLower.includes(".ts") || urlLower.includes(".m4s")) return null;
-    return {
-      type: "video",
-      format: "mp4",
-      label: "🎬 Video Stream",
-      quality: "Video",
-      itag: "video-stream",
-    };
-  }
-  if (ctype.includes("text/vtt") || ctype.includes("subrip")) {
-    return {
-      type: "subtitle",
-      format: "vtt",
-      label: "💬 Subtitles",
-      quality: "Subtitles",
-      itag: "vtt",
-    };
-  }
-
   return null;
 }
 
@@ -281,18 +342,13 @@ function handleIncomingMediaRequest(details) {
   }
   const mediaForTab = tabMediaMap.get(details.tabId);
 
-  let streamId = "";
-  try {
-    const p = new URL(url).pathname.split("/").filter(Boolean);
-    if (p.length > 1) streamId = p[0];
-  } catch {}
-  const key = `${classification.type}_${streamId}_${classification.itag || classification.quality || classification.format}`;
+  const key = buildStreamDedupKey(classification, url);
   if (mediaForTab.has(key)) return;
 
   function storeMedia(titleText, tab) {
     const clean = cleanTitle(titleText);
     const safeTitle = (!clean || isGenericTitle(clean)) ? "Video" : clean;
-    const ext = classification.format === "vtt" ? "vtt" : "mp4";
+    const ext = getOutputExtension(classification);
     const qSuffix = classification.quality ? ` [${classification.quality}]` : "";
     const suggestedFilename = `${safeTitle}${qSuffix}.${ext}`;
 
@@ -316,46 +372,36 @@ function handleIncomingMediaRequest(details) {
     chrome.action.setBadgeBackgroundColor({ tabId: details.tabId, color: "#6366F1" }).catch(() => {});
 
     const mediaList = Array.from(mediaForTab.values());
-    chrome.tabs.sendMessage(details.tabId, {
+    safeTabSendMessage(details.tabId, {
       action: "media_detected",
       mediaList,
-    }).catch(() => {});
+    });
   }
 
   const cachedTitle = tabTitles.get(details.tabId);
   if (cachedTitle && !isGenericTitle(cachedTitle)) {
-    chrome.tabs.get(details.tabId, (tab) => {
-      if (chrome.runtime.lastError) return;
-      storeMedia(cachedTitle, tab);
+    safeTabGet(details.tabId).then((tab) => {
+      if (tab) storeMedia(cachedTitle, tab);
     });
     return;
   }
 
-  chrome.tabs.sendMessage(details.tabId, { action: "get_page_title" }, (resp) => {
-    const hasLastErr = Boolean(chrome.runtime.lastError);
-    if (!hasLastErr && resp?.ok && resp.title && !isGenericTitle(resp.title)) {
+  safeTabSendMessage(details.tabId, { action: "get_page_title" }).then((resp) => {
+    if (resp?.ok && resp.title && !isGenericTitle(resp.title)) {
       const clean = cleanTitle(resp.title);
       tabTitles.set(details.tabId, clean);
-      chrome.tabs.get(details.tabId, (tab) => {
-        if (chrome.runtime.lastError) return;
-        storeMedia(clean, tab);
+      safeTabGet(details.tabId).then((tab) => {
+        if (tab) storeMedia(clean, tab);
       });
     } else {
-      chrome.tabs.get(details.tabId, (tab) => {
-        if (chrome.runtime.lastError) return;
-        storeMedia(tab?.title, tab);
+      safeTabGet(details.tabId).then((tab) => {
+        if (tab) storeMedia(tab?.title, tab);
       });
     }
   });
 }
 
 chrome.webRequest.onHeadersReceived.addListener(
-  handleIncomingMediaRequest,
-  { urls: ["<all_urls>"] },
-  ["responseHeaders", "extraHeaders"]
-);
-
-chrome.webRequest.onResponseStarted.addListener(
   handleIncomingMediaRequest,
   { urls: ["<all_urls>"] },
   ["responseHeaders", "extraHeaders"]
@@ -379,6 +425,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 // ── Native Messaging Dispatcher ───────────────────────────────────────────────
 
 async function getCookiesForUrl(url, referrer = "") {
+  if (!url || !url.startsWith("http")) return "";
   const cookieMap = new Map();
   const targets = [url];
   if (referrer && referrer.startsWith("http")) {
@@ -418,7 +465,7 @@ function notify(title, message, isError = false) {
     title: `NovaFetch — ${title}`,
     message,
     priority: isError ? 2 : 0,
-  });
+  }, () => { void chrome.runtime.lastError; });
 }
 
 function isOfflineError(errStr) {
@@ -460,14 +507,26 @@ async function dispatchMediaToNovaFetch(url, referrer, filename, formatId = "") 
   }
 }
 
+async function isDesktopOnline() {
+  try {
+    const resp = await sendToHost({ action: "ping" });
+    return Boolean(resp?.ok && resp.daemonOnline !== false);
+  } catch {
+    return false;
+  }
+}
+
 async function dispatchBatchToNovaFetch(items, referrer = "") {
   try {
     const enriched = [];
     for (const item of items) {
-      if (!item?.url || !item.url.startsWith("http")) continue;
-      const cookies = await getCookiesForUrl(item.url, item.referrer || referrer);
+      const rawUrl = String(item?.url || "").trim();
+      const low = rawUrl.toLowerCase();
+      const isMagnet = low.startsWith("magnet:?") && low.includes("xt=urn:btih:");
+      if (!rawUrl || (!low.startsWith("http://") && !low.startsWith("https://") && !isMagnet)) continue;
+      const cookies = isMagnet ? "" : await getCookiesForUrl(rawUrl, item.referrer || referrer);
       enriched.push({
-        url: item.url,
+        url: rawUrl,
         referrer: item.referrer || referrer || "",
         cookies,
         userAgent: navigator.userAgent,
@@ -475,7 +534,7 @@ async function dispatchBatchToNovaFetch(items, referrer = "") {
       });
     }
     if (enriched.length === 0) {
-      return { ok: false, error: "No valid HTTP/HTTPS URLs selected." };
+      return { ok: false, error: "No valid HTTP/HTTPS or magnet links selected." };
     }
     const response = await sendToHost({
       version: PROTO_VER,
@@ -533,7 +592,7 @@ const DOWNLOAD_EXTENSIONS = new Set([
   "mp4","mkv","avi","mov","wmv","flv","webm","m4v","ts",
   "mp3","flac","aac","ogg","wav","m4a",
   "pdf","docx","xlsx","pptx","epub",
-  "iso","img","bin","m3u8",
+  "iso","img","bin","m3u8","torrent",
 ]);
 
 const IGNORED_SCHEMES = ["blob:", "data:", "chrome-extension:", "chrome:", "about:", "javascript:"];
@@ -582,8 +641,19 @@ chrome.downloads.onCreated.addListener(async (item) => {
   } catch {
     return;
   }
+  if (!DOWNLOAD_EXTENSIONS.has(ext) && item.filename) {
+    const fdot = item.filename.lastIndexOf(".");
+    const fext = fdot !== -1 ? item.filename.slice(fdot + 1).toLowerCase() : "";
+    if (DOWNLOAD_EXTENSIONS.has(fext)) {
+      ext = fext;
+    }
+  }
 
   if (!DOWNLOAD_EXTENSIONS.has(ext)) return;
+
+  // Don't cancel the user's browser download if NovaFetch Desktop isn't reachable
+  const online = await isDesktopOnline();
+  if (!online) return;
 
   handledIds.add(item.id);
   try {
@@ -597,45 +667,46 @@ chrome.downloads.onCreated.addListener(async (item) => {
 // ── Context Menus (Single Unified Registration) ───────────────────────────────
 
 chrome.runtime.onInstalled.addListener(() => {
+  const ignoreErr = () => { void chrome.runtime.lastError; };
   chrome.contextMenus.removeAll(() => {
+    void chrome.runtime.lastError;
     chrome.contextMenus.create({
       id: "nf_download_link",
       title: "Download link with NovaFetch",
       contexts: ["link"],
-    });
+    }, ignoreErr);
     chrome.contextMenus.create({
       id: "nf_download_media",
       title: "Download video/audio with NovaFetch",
       contexts: ["video", "audio"],
-    });
+    }, ignoreErr);
     chrome.contextMenus.create({
       id: "nf_download_image",
       title: "Download image with NovaFetch",
       contexts: ["image"],
-    });
+    }, ignoreErr);
     chrome.contextMenus.create({
       id: "nf_download_all",
       title: "Download All Links with NovaFetch",
       contexts: ["page"],
-    });
+    }, ignoreErr);
   });
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === "nf_download_all") {
     if (!tab?.id) return;
-    chrome.tabs.sendMessage(tab.id, { action: "scan_page_links" }, async (resp) => {
-      if (chrome.runtime.lastError || !resp?.ok || !Array.isArray(resp.links) || resp.links.length === 0) {
-        notify("Link Grabber", "No downloadable links found on this page.", true);
-        return;
-      }
-      const candidates = resp.links.filter((l) => l.isDownloadable);
-      if (candidates.length === 0) {
-        notify("Link Grabber", "Open the NovaFetch popup → Page Links to filter all page URLs.");
-        return;
-      }
-      await dispatchBatchToNovaFetch(candidates, tab.url || "");
-    });
+    const resp = await safeTabSendMessage(tab.id, { action: "scan_page_links" });
+    if (!resp?.ok || !Array.isArray(resp.links) || resp.links.length === 0) {
+      notify("Link Grabber", "No downloadable links found on this page.", true);
+      return;
+    }
+    const candidates = resp.links.filter((l) => l.isDownloadable);
+    if (candidates.length === 0) {
+      notify("Link Grabber", "Open the NovaFetch popup → Page Links to filter all page URLs.");
+      return;
+    }
+    await dispatchBatchToNovaFetch(candidates, tab.url || "");
     return;
   }
 
@@ -678,15 +749,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const mediaForTab = tabMediaMap.get(tabId);
         if (mediaForTab && mediaForTab.size > 0) {
           for (const item of mediaForTab.values()) {
-            const ext = item.format === "vtt" ? "vtt" : "mp4";
+            const ext = getOutputExtension(item);
             const qSuffix = item.quality ? ` [${item.quality}]` : "";
             item.suggestedFilename = `${clean}${qSuffix}.${ext}`;
           }
           const mediaList = Array.from(mediaForTab.values());
-          chrome.tabs.sendMessage(tabId, {
+          safeTabSendMessage(tabId, {
             action: "media_detected",
             mediaList,
-          }).catch(() => {});
+          });
         }
       }
     }
@@ -713,7 +784,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       const mediaForTab = tabMediaMap.get(tabId);
       for (const item of msg.streams) {
-        const key = `${item.type}_${item.itag || item.quality || item.url}`;
+        if (!item || !item.url) continue;
+        const key = buildStreamDedupKey(item, item.url);
         if (!mediaForTab.has(key)) {
           mediaForTab.set(key, item);
         }
@@ -721,6 +793,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const count = mediaForTab.size;
       chrome.action.setBadgeText({ tabId, text: String(count) }).catch(() => {});
       chrome.action.setBadgeBackgroundColor({ tabId, color: "#6366F1" }).catch(() => {});
+      const mediaList = Array.from(mediaForTab.values());
+      safeTabSendMessage(tabId, {
+        action: "media_detected",
+        mediaList,
+      });
     }
     sendResponse({ ok: true });
     return false;
@@ -735,22 +812,31 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.action === "download_media_item") {
     const { url, referrer, filename, formatId } = msg;
-    dispatchMediaToNovaFetch(url, referrer, filename, formatId).then(sendResponse);
+    dispatchMediaToNovaFetch(url, referrer, filename, formatId)
+      .then(sendResponse)
+      .catch(() => sendResponse({ ok: false, error: "Failed" }));
     return true;
   }
 
   if (msg.action === "manual_enqueue") {
-    dispatchMediaToNovaFetch(msg.url, msg.referrer, msg.suggestedFilename).then(sendResponse);
+    dispatchMediaToNovaFetch(msg.url, msg.referrer, msg.suggestedFilename)
+      .then(sendResponse)
+      .catch(() => sendResponse({ ok: false, error: "Failed" }));
     return true;
   }
 
   if (msg.action === "enqueue_batch") {
-    dispatchBatchToNovaFetch(msg.items || [], msg.referrer || "").then(sendResponse);
+    dispatchBatchToNovaFetch(msg.items || [], msg.referrer || "")
+      .then(sendResponse)
+      .catch(() => sendResponse({ ok: false, error: "Failed" }));
     return true;
   }
 
   if (msg.action === "refresh_url") {
-    dispatchRefreshUrlToNovaFetch(msg.jobId, msg.url, msg.referrer, msg.suggestedFilename).then(sendResponse);
+    dispatchRefreshUrlToNovaFetch(msg.jobId, msg.url, msg.referrer, msg.suggestedFilename)
+      .then(sendResponse)
+      .catch(() => sendResponse({ ok: false, error: "Failed" }));
     return true;
   }
+  return false;
 });

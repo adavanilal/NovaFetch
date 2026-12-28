@@ -16,6 +16,7 @@ import urllib.error
 from typing import Optional, BinaryIO, Dict, Any
 
 from . import __version__
+from .utils import get_or_create_bridge_token
 
 MAX_MESSAGE_BYTES = 10 * 1024 * 1024  # 10 MB safety limit
 DEFAULT_DAEMON_URL = "http://127.0.0.1:7878"
@@ -92,6 +93,7 @@ def _post_json(url: str, payload: Dict[str, Any], timeout: float = 5.0) -> Dict[
         headers={
             "Content-Type": "application/json",
             "X-NovaFetch-Host": str(HOST_VERSION),
+            "X-NovaFetch-Token": get_or_create_bridge_token(),
         },
         method="POST",
     )
@@ -139,7 +141,8 @@ def handle_native_payload(
 
     if action == "enqueue":
         url = str(payload.get("url", "")).strip()
-        if not url.startswith(("http://", "https://")):
+        low = url.lower()
+        if not (low.startswith(("http://", "https://")) or (low.startswith("magnet:?") and "xt=urn:btih:" in low)):
             return {"ok": False, "error": "invalid_url"}
     elif action == "enqueue_batch":
         items = payload.get("items")
@@ -147,7 +150,7 @@ def handle_native_payload(
             return {"ok": False, "error": "empty_batch"}
     elif action == "refresh_url":
         url = str(payload.get("url", "")).strip()
-        if not url.startswith(("http://", "https://")):
+        if not url.lower().startswith(("http://", "https://")):
             return {"ok": False, "error": "invalid_url"}
 
     try:
