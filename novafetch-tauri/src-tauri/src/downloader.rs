@@ -18,8 +18,19 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const MIN_SPLIT_BYTES: u64 = 512 * 1024;
+const PROBE_TIMEOUT_SECS: u64 = 25;
+const READ_IDLE_TIMEOUT_SECS: u64 = 30;
+const CONNECT_TIMEOUT_SECS: u64 = 20;
+const MAX_RETRIES: u32 = 8;
+const PROGRESS_RESET_BYTES: u64 = 64 * 1024;
+const CHECKPOINT_INTERVAL_SECS: u64 = 5;
 const DEFAULT_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+
+fn retry_backoff(retries: u32) -> Duration {
+    let ms = 400u64.saturating_mul(1u64 << retries.min(4)).min(5000);
+    Duration::from_millis(ms)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CheckpointData {
@@ -230,6 +241,7 @@ async fn probe_server(
     let head_resp = client
         .head(&config.url)
         .headers(build_headers(config, None))
+        .timeout(Duration::from_secs(PROBE_TIMEOUT_SECS))
         .send()
         .await;
 
@@ -246,6 +258,7 @@ async fn probe_server(
         if let Ok(r2) = client
             .get(&config.url)
             .headers(build_headers(config, Some("bytes=0-0")))
+            .timeout(Duration::from_secs(PROBE_TIMEOUT_SECS))
             .send()
             .await
         {
@@ -343,8 +356,8 @@ where
     F: Fn(DownloadProgress) + Send + Sync + 'static,
 {
     let client = match Client::builder()
-        .timeout(Duration::from_secs(60))
-        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(READ_IDLE_TIMEOUT_SECS))
+        .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
         .build()
     {
         Ok(c) => c,
@@ -458,10 +471,11 @@ where
             }
         }
 
-        // Progress reporter task
+        // Progress reporter & periodic checkpoint saver task
         let prog_stop = Arc::new(AtomicBool::new(false));
         let prog_task = {
             let prog_stop = prog_stop.clone();
+            let cancel_flag = config.cancel_flag.clone();
             let downloaded_total = downloaded_total.clone();
             let segments_arc = segments_arc.clone();
             let on_progress = on_progress.clone();
@@ -469,9 +483,13 @@ where
             let lm = probe.last_modified.clone();
             let total_size = probe.file_size;
             let dyn_path = config.dynamic_save_path.clone();
+            let ckpt_meta_path = meta_path.clone();
+            let ckpt_task_id = config.task_id.clone();
+            let ckpt_url = config.url.clone();
             tokio::spawn(async move {
                 let mut last_bytes = downloaded_total.load(Ordering::Relaxed);
                 let mut last_time = Instant::now();
+                let mut last_ckpt = Instant::now();
                 let mut speed = 0.0f64;
                 while !prog_stop.load(Ordering::Relaxed) {
                     tokio::time::sleep(Duration::from_millis(250)).await;
@@ -504,6 +522,24 @@ where
                         .and_then(|s| s.to_str())
                         .map(|s| s.to_string());
                     let segs_snap = segments_arc.lock().unwrap().clone();
+                    if !cancel_flag.load(Ordering::Relaxed)
+                        && now.duration_since(last_ckpt)
+                            >= Duration::from_secs(CHECKPOINT_INTERVAL_SECS)
+                    {
+                        last_ckpt = now;
+                        save_checkpoint(
+                            &ckpt_meta_path,
+                            &CheckpointData {
+                                task_id: ckpt_task_id.clone(),
+                                url: ckpt_url.clone(),
+                                file_size: total_size,
+                                etag: etag.clone(),
+                                last_modified: lm.clone(),
+                                accepts_ranges: true,
+                                segments: segs_snap.clone(),
+                            },
+                        );
+                    }
                     on_progress(DownloadProgress {
                         downloaded_bytes: dl,
                         file_size: total_size,
@@ -581,13 +617,13 @@ where
                     let resp = match resp_res {
                         Ok(r) => r,
                         Err(e) => {
-                            if retries < 2
+                            if retries < MAX_RETRIES
+                                && !stop_flag.load(Ordering::Relaxed)
                                 && !pause_flag.load(Ordering::Relaxed)
                                 && !cancel_flag.load(Ordering::Relaxed)
                             {
                                 retries += 1;
-                                tokio::time::sleep(Duration::from_millis(350 * retries as u64))
-                                    .await;
+                                tokio::time::sleep(retry_backoff(retries)).await;
                                 continue;
                             }
                             let mut g = segments_arc.lock().unwrap();
@@ -637,13 +673,14 @@ where
                     }
 
                     if status != 206 {
-                        if status >= 500
-                            && retries < 2
+                        if (status == 429 || status >= 500)
+                            && retries < MAX_RETRIES
+                            && !stop_flag.load(Ordering::Relaxed)
                             && !pause_flag.load(Ordering::Relaxed)
                             && !cancel_flag.load(Ordering::Relaxed)
                         {
                             retries += 1;
-                            tokio::time::sleep(Duration::from_millis(350 * retries as u64)).await;
+                            tokio::time::sleep(retry_backoff(retries)).await;
                             continue;
                         }
                         let mut g = segments_arc.lock().unwrap();
@@ -679,6 +716,8 @@ where
 
                     let mut stream = resp.bytes_stream();
                     let mut seg_failed = false;
+                    let mut disk_failed = false;
+                    let mut attempt_bytes: u64 = 0;
                     while let Some(chunk_res) = stream.next().await {
                         if stop_flag.load(Ordering::Relaxed)
                             || pause_flag.load(Ordering::Relaxed)
@@ -714,8 +753,10 @@ where
                         if let Err(e) = file.write_all(&chunk[..slice_len]) {
                             *fatal_msg.lock().unwrap() = Some(e.to_string());
                             seg_failed = true;
+                            disk_failed = true;
                             break;
                         }
+                        attempt_bytes += slice_len as u64;
                         downloaded_total.fetch_add(slice_len as u64, Ordering::Relaxed);
                         let done_now = {
                             let mut g = segments_arc.lock().unwrap();
@@ -736,37 +777,59 @@ where
                         }
                     }
 
-                    if seg_failed {
-                        if !stop_flag.load(Ordering::Relaxed)
-                            && !pause_flag.load(Ordering::Relaxed)
-                            && !cancel_flag.load(Ordering::Relaxed)
-                        {
-                            if retries < 2 {
-                                retries += 1;
-                                tokio::time::sleep(Duration::from_millis(350 * retries as u64))
-                                    .await;
-                                continue;
-                            }
-                            let mut g = segments_arc.lock().unwrap();
-                            if g[idx].status != "completed" {
-                                g[idx].status = "failed".into();
-                            }
-                        }
+                    let _ = file.flush();
+                    let completed_seg = {
+                        let g = segments_arc.lock().unwrap();
+                        let s = &g[idx];
+                        let total = s.end - s.start + 1;
+                        s.downloaded >= total
+                    };
+
+                    if completed_seg {
+                        let mut g = segments_arc.lock().unwrap();
+                        g[idx].status = "completed".into();
+                        retries = 0;
+                        drop(g);
+                        current_idx = steal_work(&segments_arc, min_split);
+                        continue;
+                    }
+
+                    if stop_flag.load(Ordering::Relaxed)
+                        || pause_flag.load(Ordering::Relaxed)
+                        || cancel_flag.load(Ordering::Relaxed)
+                    {
                         break;
                     }
-                    retries = 0;
-                    {
-                        let mut g = segments_arc.lock().unwrap();
-                        let s = &mut g[idx];
-                        let total = s.end - s.start + 1;
-                        if s.downloaded >= total {
-                            s.status = "completed".into();
-                        } else {
-                            s.status = "failed".into();
-                            break;
+
+                    if !disk_failed {
+                        if attempt_bytes >= PROGRESS_RESET_BYTES {
+                            retries = 0;
+                            tokio::time::sleep(Duration::from_millis(250)).await;
+                            continue;
+                        }
+                        if retries < MAX_RETRIES {
+                            retries += 1;
+                            if !seg_failed {
+                                *fatal_msg.lock().unwrap() = Some(
+                                    "Server closed connection before segment completed".into(),
+                                );
+                            }
+                            tokio::time::sleep(retry_backoff(retries)).await;
+                            continue;
                         }
                     }
-                    current_idx = steal_work(&segments_arc, min_split);
+
+                    if !seg_failed {
+                        let mut fm = fatal_msg.lock().unwrap();
+                        if fm.is_none() {
+                            *fm = Some("Server closed connection before segment completed".into());
+                        }
+                    }
+                    let mut g = segments_arc.lock().unwrap();
+                    if g[idx].status != "completed" {
+                        g[idx].status = "failed".into();
+                    }
+                    break;
                 }
             }));
         }
@@ -868,88 +931,14 @@ where
         }
     }
 
-    let range_hdr = if append_mode {
-        Some(format!("bytes={start_byte}-"))
-    } else {
-        None
-    };
-    let resp = match client
-        .get(&config.url)
-        .headers(build_headers(&config, range_hdr.as_deref()))
-        .send()
-        .await
-    {
-        Ok(r) => r,
-        Err(e) => return DownloadOutcome::Failed(e.to_string()),
-    };
-
-    let status = resp.status().as_u16();
-    if status == 403 || status == 410 {
-        return DownloadOutcome::Expired(format!("HTTP {status}"));
-    }
-    if status == 200 && append_mode {
-        start_byte = 0;
-        append_mode = false;
-    }
-    if status != 200 && status != 206 {
-        return DownloadOutcome::Failed(format!("Server returned HTTP {status}"));
-    }
-
-    let ctype = resp
-        .headers()
-        .get(CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let save_str = config.save_path.to_string_lossy();
-    if is_unexpected_html(ctype, &save_str) {
-        if start_byte > 0 || meta_path.exists() {
-            return DownloadOutcome::Expired(
-                "Server returned HTML page instead of file".into(),
-            );
-        }
-        return DownloadOutcome::Failed(
-            "Server returned an HTML page instead of the target file".into(),
-        );
-    }
-
-    if let Some(cl) = resp
-        .headers()
-        .get(CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<u64>().ok())
-    {
-        let expected_total = cl + start_byte;
-        if final_file_size > 0 && expected_total != final_file_size {
-            if start_byte > 0 || meta_path.exists() {
-                return DownloadOutcome::Expired("File size changed on server".into());
-            }
-            return DownloadOutcome::Failed(format!(
-                "Content-Length mismatch: expected {final_file_size}, got {expected_total}"
-            ));
-        }
-        if final_file_size == 0 {
-            final_file_size = expected_total;
-        }
-    }
-
-    let mut file = match OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(append_mode)
-        .truncate(!append_mode)
-        .open(&part_path)
-    {
-        Ok(f) => f,
-        Err(e) => return DownloadOutcome::Failed(e.to_string()),
-    };
-
+    let mut single_retries: u32 = 0;
     let mut dl = start_byte;
     let mut last_emit = Instant::now();
+    let mut last_ckpt = Instant::now();
     let mut last_bytes = dl;
     let mut speed = 0.0f64;
-    let mut stream = resp.bytes_stream();
 
-    while let Some(chunk_res) = stream.next().await {
+    loop {
         if config.cancel_flag.load(Ordering::Relaxed) {
             cleanup_task_temp_files(&config.task_id);
             return DownloadOutcome::Cancelled;
@@ -969,63 +958,250 @@ where
             );
             return DownloadOutcome::Paused;
         }
-        let chunk = match chunk_res {
-            Ok(c) => c,
+
+        let range_hdr = if append_mode && start_byte > 0 {
+            Some(format!("bytes={start_byte}-"))
+        } else {
+            None
+        };
+        let resp = match client
+            .get(&config.url)
+            .headers(build_headers(&config, range_hdr.as_deref()))
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                if final_accepts_ranges && single_retries < MAX_RETRIES {
+                    single_retries += 1;
+                    tokio::time::sleep(retry_backoff(single_retries)).await;
+                    continue;
+                }
+                if start_byte > 0 || dl > 0 {
+                    save_checkpoint(
+                        &meta_path,
+                        &CheckpointData {
+                            task_id: config.task_id.clone(),
+                            url: config.url.clone(),
+                            file_size: final_file_size,
+                            etag: probe.etag.clone(),
+                            last_modified: probe.last_modified.clone(),
+                            accepts_ranges: final_accepts_ranges,
+                            segments: vec![],
+                        },
+                    );
+                }
+                return DownloadOutcome::Failed(e.to_string());
+            }
+        };
+
+        let status = resp.status().as_u16();
+        if status == 403 || status == 410 {
+            return DownloadOutcome::Expired(format!("HTTP {status}"));
+        }
+        if (status == 429 || status >= 500) && single_retries < MAX_RETRIES {
+            single_retries += 1;
+            tokio::time::sleep(retry_backoff(single_retries)).await;
+            continue;
+        }
+        if status == 200 && append_mode {
+            start_byte = 0;
+            dl = 0;
+            last_bytes = 0;
+            append_mode = false;
+        }
+        if status != 200 && status != 206 {
+            return DownloadOutcome::Failed(format!("Server returned HTTP {status}"));
+        }
+
+        let ctype = resp
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        let save_str = config.save_path.to_string_lossy();
+        if is_unexpected_html(ctype, &save_str) {
+            if start_byte > 0 || meta_path.exists() {
+                return DownloadOutcome::Expired(
+                    "Server returned HTML page instead of file".into(),
+                );
+            }
+            return DownloadOutcome::Failed(
+                "Server returned an HTML page instead of the target file".into(),
+            );
+        }
+
+        if let Some(cl) = resp
+            .headers()
+            .get(CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok())
+        {
+            let expected_total = cl + start_byte;
+            if final_file_size > 0 && expected_total != final_file_size {
+                if start_byte > 0 || meta_path.exists() {
+                    return DownloadOutcome::Expired("File size changed on server".into());
+                }
+                return DownloadOutcome::Failed(format!(
+                    "Content-Length mismatch: expected {final_file_size}, got {expected_total}"
+                ));
+            }
+            if final_file_size == 0 {
+                final_file_size = expected_total;
+            }
+        }
+
+        let mut file = match OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(append_mode)
+            .truncate(!append_mode)
+            .open(&part_path)
+        {
+            Ok(f) => f,
             Err(e) => return DownloadOutcome::Failed(e.to_string()),
         };
-        if let Err(e) = file.write_all(&chunk) {
-            return DownloadOutcome::Failed(e.to_string());
-        }
-        dl += chunk.len() as u64;
-        config
-            .task_limiter
-            .consume(chunk.len(), &config.cancel_flag)
-            .await;
-        config
-            .global_limiter
-            .consume(chunk.len(), &config.cancel_flag)
-            .await;
 
-        let now = Instant::now();
-        let dt = now.duration_since(last_emit).as_secs_f64();
-        if dt >= 0.25 {
-            let inst = dl.saturating_sub(last_bytes) as f64 / dt;
-            speed = if speed > 0.0 {
-                0.7 * speed + 0.3 * inst
-            } else {
-                inst
+        let mut attempt_bytes: u64 = 0;
+        let mut stream_err: Option<String> = None;
+        let mut stream = resp.bytes_stream();
+
+        while let Some(chunk_res) = stream.next().await {
+            if config.cancel_flag.load(Ordering::Relaxed) {
+                cleanup_task_temp_files(&config.task_id);
+                return DownloadOutcome::Cancelled;
+            }
+            if config.pause_flag.load(Ordering::Relaxed) {
+                let _ = file.flush();
+                save_checkpoint(
+                    &meta_path,
+                    &CheckpointData {
+                        task_id: config.task_id.clone(),
+                        url: config.url.clone(),
+                        file_size: final_file_size,
+                        etag: probe.etag.clone(),
+                        last_modified: probe.last_modified.clone(),
+                        accepts_ranges: final_accepts_ranges,
+                        segments: vec![],
+                    },
+                );
+                return DownloadOutcome::Paused;
+            }
+            let chunk = match chunk_res {
+                Ok(c) => c,
+                Err(e) => {
+                    stream_err = Some(e.to_string());
+                    break;
+                }
             };
-            last_bytes = dl;
-            last_emit = now;
-            let eta = if speed > 10.0 && final_file_size > dl {
-                ((final_file_size - dl) as f64 / speed) as u64
-            } else {
-                0
-            };
-            let pct = if final_file_size > 0 {
-                (dl as f64 / final_file_size as f64 * 100.0).min(100.0)
-            } else {
-                0.0
-            };
-            let cur_path = config.dynamic_save_path.lock().unwrap().clone();
-            on_progress(DownloadProgress {
-                downloaded_bytes: dl,
+            if let Err(e) = file.write_all(&chunk) {
+                return DownloadOutcome::Failed(e.to_string());
+            }
+            attempt_bytes += chunk.len() as u64;
+            dl += chunk.len() as u64;
+            config
+                .task_limiter
+                .consume(chunk.len(), &config.cancel_flag)
+                .await;
+            config
+                .global_limiter
+                .consume(chunk.len(), &config.cancel_flag)
+                .await;
+
+            let now = Instant::now();
+            let dt = now.duration_since(last_emit).as_secs_f64();
+            if dt >= 0.25 {
+                let inst = dl.saturating_sub(last_bytes) as f64 / dt;
+                speed = if speed > 0.0 {
+                    0.7 * speed + 0.3 * inst
+                } else {
+                    inst
+                };
+                last_bytes = dl;
+                last_emit = now;
+                let eta = if speed > 10.0 && final_file_size > dl {
+                    ((final_file_size - dl) as f64 / speed) as u64
+                } else {
+                    0
+                };
+                let pct = if final_file_size > 0 {
+                    (dl as f64 / final_file_size as f64 * 100.0).min(100.0)
+                } else {
+                    0.0
+                };
+                if now.duration_since(last_ckpt) >= Duration::from_secs(CHECKPOINT_INTERVAL_SECS) {
+                    last_ckpt = now;
+                    save_checkpoint(
+                        &meta_path,
+                        &CheckpointData {
+                            task_id: config.task_id.clone(),
+                            url: config.url.clone(),
+                            file_size: final_file_size,
+                            etag: probe.etag.clone(),
+                            last_modified: probe.last_modified.clone(),
+                            accepts_ranges: final_accepts_ranges,
+                            segments: vec![],
+                        },
+                    );
+                }
+                let cur_path = config.dynamic_save_path.lock().unwrap().clone();
+                on_progress(DownloadProgress {
+                    downloaded_bytes: dl,
+                    file_size: final_file_size,
+                    progress: pct,
+                    speed,
+                    eta,
+                    accepts_ranges: final_accepts_ranges,
+                    etag: probe.etag.clone(),
+                    last_modified: probe.last_modified.clone(),
+                    filename: cur_path
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .map(|s| s.to_string()),
+                    save_path: Some(cur_path.to_string_lossy().to_string()),
+                    segments: vec![],
+                    peers: None,
+                });
+            }
+        }
+
+        let _ = file.flush();
+        let incomplete = final_file_size > 0 && dl < final_file_size;
+        if stream_err.is_none() && !incomplete {
+            break;
+        }
+        if final_accepts_ranges && incomplete {
+            start_byte = dl;
+            append_mode = true;
+            if attempt_bytes >= PROGRESS_RESET_BYTES {
+                single_retries = 0;
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                continue;
+            }
+            if single_retries < MAX_RETRIES {
+                single_retries += 1;
+                tokio::time::sleep(retry_backoff(single_retries)).await;
+                continue;
+            }
+        }
+        save_checkpoint(
+            &meta_path,
+            &CheckpointData {
+                task_id: config.task_id.clone(),
+                url: config.url.clone(),
                 file_size: final_file_size,
-                progress: pct,
-                speed,
-                eta,
-                accepts_ranges: final_accepts_ranges,
                 etag: probe.etag.clone(),
                 last_modified: probe.last_modified.clone(),
-                filename: cur_path
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .map(|s| s.to_string()),
-                save_path: Some(cur_path.to_string_lossy().to_string()),
+                accepts_ranges: final_accepts_ranges,
                 segments: vec![],
-                peers: None,
-            });
+            },
+        );
+        if let Some(err) = stream_err {
+            return DownloadOutcome::Failed(err);
         }
+        return DownloadOutcome::Failed(format!(
+            "Incomplete download: received {dl} of {final_file_size} bytes"
+        ));
     }
 
     if final_file_size > 0 && dl != final_file_size {
@@ -1094,11 +1270,14 @@ mod tests {
                 .collect(),
         );
         let p_clone = payload.clone();
+        let flaky_hits = Arc::new(AtomicU64::new(0));
+        let fh_clone = flaky_hits.clone();
 
         let app = Router::new().route(
             "/{name}",
             get(move |Path(name): Path<String>, headers: HeaderMap| {
                 let data = p_clone.clone();
+                let hits = fh_clone.clone();
                 async move {
                     if name == "expired" {
                         return Response::builder()
@@ -1123,6 +1302,32 @@ mod tests {
                                 .and_then(|s| if s.is_empty() { None } else { s.parse().ok() })
                                 .unwrap_or(total - 1)
                                 .min(total - 1);
+                            if name == "flaky" {
+                                let n = hits.fetch_add(1, Ordering::Relaxed);
+                                if n == 1 {
+                                    return Response::builder()
+                                        .status(StatusCode::TOO_MANY_REQUESTS)
+                                        .body(Body::empty())
+                                        .unwrap();
+                                }
+                                let full = end - start + 1;
+                                // Simulate early server EOF on the first few range responses
+                                let slice_end = if n < 4 && full > 1024 {
+                                    start + 1023
+                                } else {
+                                    end
+                                };
+                                let slice = data[start..=slice_end].to_vec();
+                                return Response::builder()
+                                    .status(StatusCode::PARTIAL_CONTENT)
+                                    .header("content-type", "application/octet-stream")
+                                    .header("accept-ranges", "bytes")
+                                    .header("etag", "\"v1\"")
+                                    .header("content-range", format!("bytes {start}-{end}/{total}"))
+                                    .header("content-length", full.to_string())
+                                    .body(Body::from(slice))
+                                    .unwrap();
+                            }
                             let slice = data[start..=end].to_vec();
                             return Response::builder()
                                 .status(StatusCode::PARTIAL_CONTENT)
@@ -1226,6 +1431,30 @@ mod tests {
         )
         .await;
         assert!(matches!(outcome3, DownloadOutcome::Expired(_)), "{outcome3:?}");
+
+        // 4. Flaky server (429 + early truncated EOF) auto-retries and completes byte-for-byte
+        let flaky = dir.join("flaky.bin");
+        let outcome4 = run_http_download(
+            HttpTaskConfig {
+                task_id: format!("t-flaky-{}", uuid::Uuid::new_v4().simple()),
+                url: format!("http://127.0.0.1:{port}/flaky"),
+                save_path: flaky.clone(),
+                num_connections: 2,
+                cookies: String::new(),
+                referrer: String::new(),
+                user_agent: String::new(),
+                global_limiter: RateLimiter::new(0),
+                task_limiter: RateLimiter::new(0),
+                pause_flag: Arc::new(AtomicBool::new(false)),
+                cancel_flag: Arc::new(AtomicBool::new(false)),
+                dynamic_save_path: Arc::new(Mutex::new(flaky.clone())),
+                min_split_bytes: 1024,
+            },
+            |_| {},
+        )
+        .await;
+        assert!(matches!(outcome4, DownloadOutcome::Completed { .. }), "{outcome4:?}");
+        assert_eq!(std::fs::read(&flaky).unwrap(), *payload);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
