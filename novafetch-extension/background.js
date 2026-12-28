@@ -369,7 +369,7 @@ function handleIncomingMediaRequest(details) {
 
     const count = mediaForTab.size;
     chrome.action.setBadgeText({ tabId: details.tabId, text: String(count) }).catch(() => {});
-    chrome.action.setBadgeBackgroundColor({ tabId: details.tabId, color: "#6366F1" }).catch(() => {});
+    chrome.action.setBadgeBackgroundColor({ tabId: details.tabId, color: "#14161B" }).catch(() => {});
 
     const mediaList = Array.from(mediaForTab.values());
     safeTabSendMessage(details.tabId, {
@@ -792,7 +792,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       const count = mediaForTab.size;
       chrome.action.setBadgeText({ tabId, text: String(count) }).catch(() => {});
-      chrome.action.setBadgeBackgroundColor({ tabId, color: "#6366F1" }).catch(() => {});
+      chrome.action.setBadgeBackgroundColor({ tabId, color: "#14161B" }).catch(() => {});
       const mediaList = Array.from(mediaForTab.values());
       safeTabSendMessage(tabId, {
         action: "media_detected",

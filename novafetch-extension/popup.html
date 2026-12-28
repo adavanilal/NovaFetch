@@ -3,90 +3,108 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NovaFetch v1.2.0</title>
+  <title>NovaFetch v2.0.0</title>
   <style>
     :root {
-      --bg: #111317;
-      --surface: #16181E;
-      --card: #1A1D24;
-      --card-hover: #212530;
-      --input: #1E222B;
-      --border: #2A2E3A;
-      --accent: #6366F1;
-      --accent-hover: #4F46E5;
-      --cyan: #38BDF8;
-      --green: #10B981;
-      --amber: #F59E0B;
-      --red: #F43F5E;
-      --text: #F8FAFC;
-      --text-soft: #CBD5E1;
-      --muted: #8E96A8;
-      --bento-blue: #DCE7F5;
-      --bento-mint: #D8ECDC;
-      --bento-amber: #FBF0C9;
-      --bento-lavender: #EBE0F8;
-      --ink-dark: #111317;
-      --radius: 10px;
-      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --void: #060708;
+      --grid: rgba(255, 255, 255, 0.028);
+      --glass-bg: linear-gradient(
+        155deg,
+        rgba(255, 255, 255, 0.082) 0%,
+        rgba(255, 255, 255, 0.024) 55%,
+        rgba(255, 255, 255, 0.044) 100%
+      );
+      --glass-subtle: rgba(255, 255, 255, 0.045);
+      --glass-active: rgba(255, 255, 255, 0.12);
+      --glass-hover: rgba(255, 255, 255, 0.08);
+      --border: rgba(255, 255, 255, 0.095);
+      --border-bright: rgba(255, 255, 255, 0.24);
+      --rim: inset 0 1px 0 rgba(255, 255, 255, 0.19),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.03);
+      --text: #f5f6f8;
+      --text-soft: #b5bac4;
+      --muted: #767c89;
+      --pearl: #f4f5f7;
+      --ink: #0a0b0e;
+      --ok: #6ee7b7;
+      --warn: #fcd34d;
+      --danger: #fda4af;
+      --font: "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
     }
-    * { margin:0; padding:0; box-sizing:border-box; }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
     body {
-      width: 410px;
-      background: var(--bg);
+      position: relative;
+      width: 412px;
+      background:
+        radial-gradient(360px circle at 18% -6%, rgba(226, 232, 244, 0.18), transparent 65%),
+        radial-gradient(280px circle at 96% 42%, rgba(130, 144, 168, 0.11), transparent 70%),
+        linear-gradient(to right, var(--grid) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid) 1px, transparent 1px),
+        var(--void);
+      background-size: auto, auto, 44px 44px, 44px 44px, auto;
       color: var(--text);
       font-family: var(--font);
-      font-size: 13px;
+      font-size: 12.5px;
+      padding: 10px;
+      -webkit-font-smoothing: antialiased;
     }
-    header {
+
+    .glass-box {
       position: relative;
-      background: linear-gradient(135deg, #16181E 0%, #1D2130 65%, #231D38 100%);
-      padding: 13px 16px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(26px) saturate(155%);
+      -webkit-backdrop-filter: blur(26px) saturate(155%);
+      border: 1px solid var(--border);
+      box-shadow: var(--rim), 0 18px 40px -20px rgba(0, 0, 0, 0.85);
+      border-radius: 18px;
+      overflow: hidden;
+    }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    header {
+      padding: 11px 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border-bottom: 1px solid var(--border);
-    }
-    header::before {
-      content: "";
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 2px;
-      background: linear-gradient(90deg, #38BDF8, #6366F1, #10B981, #F59E0B);
     }
     .brand { display: flex; align-items: center; gap: 10px; }
     header .logo {
-      width: 30px; height: 30px;
+      width: 28px;
+      height: 28px;
       border-radius: 8px;
       display: block;
-      box-shadow: 0 4px 12px rgba(99, 102, 241, 0.35);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.18);
     }
-    header h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.3px; color: #F8FAFC; }
-    header .version { font-size: 10px; color: var(--muted); margin-top: 1px; }
-    .ver-pill {
-      font-size: 10px;
-      font-weight: 700;
-      padding: 3px 8px;
-      border-radius: 8px;
-      background: #2A1F42;
-      border: 1px solid rgba(196, 181, 253, 0.28);
-      color: #C4B5FD;
-    }
-
-    .section {
-      padding: 11px 14px;
-      border-bottom: 1px solid var(--border);
-    }
-    .section:last-child { border-bottom: none; }
-    .section-title {
-      font-size: 10px;
+    header h1 {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.09em;
       text-transform: uppercase;
-      letter-spacing: 1px;
+      color: var(--text);
+    }
+    header .subtitle {
+      font-size: 10px;
       color: var(--muted);
-      margin-bottom: 8px;
-      font-weight: 700;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+      margin-top: 1px;
+      letter-spacing: 0.01em;
+    }
+    .ver-pill {
+      font-size: 9.5px;
+      font-weight: 500;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--glass-subtle);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
     }
 
     .status-row {
@@ -94,22 +112,28 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 8px 11px;
+      padding: 8px 12px;
+      border-radius: 999px;
     }
-    .status-left { display: flex; align-items: center; gap: 8px; }
+    .status-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .dot {
-      width: 8px; height: 8px; border-radius: 50%;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
       background: var(--muted);
       flex-shrink: 0;
-      transition: background 0.3s;
+      transition: background 0.25s, box-shadow 0.25s;
     }
-    .dot.green  { background: var(--green); box-shadow: 0 0 8px var(--green); }
-    .dot.amber  { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
-    .dot.red    { background: var(--red);   box-shadow: 0 0 8px var(--red); }
-    .status-text { font-size: 11px; color: var(--text-soft); font-weight: 500; }
+    .dot.green { background: var(--ok); box-shadow: 0 0 8px rgba(110, 231, 183, 0.5); }
+    .dot.amber { background: var(--warn); box-shadow: 0 0 8px rgba(252, 211, 77, 0.35); }
+    .dot.red { background: var(--danger); box-shadow: 0 0 8px rgba(253, 164, 175, 0.35); }
+    .status-text {
+      font-size: 11px;
+      color: var(--text-soft);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
 
     .toggle-pill {
       display: inline-flex;
@@ -117,14 +141,73 @@
       gap: 5px;
       font-size: 10px;
       color: var(--text-soft);
-      background: var(--input);
+      background: var(--glass-subtle);
       border: 1px solid var(--border);
-      padding: 3px 8px;
+      padding: 3px 9px;
       border-radius: 999px;
       cursor: pointer;
       user-select: none;
+      flex-shrink: 0;
+      transition: border-color 0.15s;
     }
-    .toggle-pill input { accent-color: var(--accent); cursor: pointer; }
+    .toggle-pill:hover { border-color: var(--border-bright); }
+    .toggle-pill input { accent-color: var(--pearl); cursor: pointer; }
+
+    .section {
+      padding: 12px;
+    }
+    .section-title {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.11em;
+      color: var(--muted);
+      margin-bottom: 9px;
+      font-weight: 500;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .count-pill {
+      font-size: 10px;
+      letter-spacing: 0;
+      text-transform: none;
+      background: var(--glass-subtle);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .filter-bar {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 9px;
+      padding: 3px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+    }
+    .filter-tab {
+      flex: 1;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      color: var(--muted);
+      padding: 4px 6px;
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+    .filter-tab:hover { color: var(--text); }
+    .filter-tab.active {
+      background: var(--glass-active);
+      border-color: rgba(255, 255, 255, 0.16);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      color: var(--text);
+    }
 
     .media-list {
       display: flex;
@@ -136,7 +219,10 @@
     }
     .media-list::-webkit-scrollbar { width: 5px; }
     .media-list::-webkit-scrollbar-track { background: transparent; }
-    .media-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+    .media-list::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+    }
 
     .media-item {
       display: flex;
@@ -144,14 +230,15 @@
       justify-content: space-between;
       gap: 8px;
       padding: 8px 10px;
-      background: var(--card);
+      background: var(--glass-subtle);
       border: 1px solid var(--border);
-      border-radius: var(--radius);
-      transition: border-color 0.15s, background 0.15s;
+      border-radius: 12px;
+      transition: border-color 0.16s, background 0.16s, transform 0.16s;
     }
     .media-item:hover {
-      background: var(--card-hover);
-      border-color: rgba(99, 102, 241, 0.5);
+      background: var(--glass-hover);
+      border-color: var(--border-bright);
+      transform: translateY(-0.5px);
     }
     .media-info {
       display: flex;
@@ -161,12 +248,15 @@
       flex: 1;
     }
     .media-name {
-      font-weight: 600;
+      font-weight: 500;
       color: var(--text);
       font-size: 11.5px;
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .media-url {
       font-size: 10px;
@@ -176,83 +266,27 @@
       text-overflow: ellipsis;
     }
     .media-badge {
-      padding: 2px 6px;
-      background: #2A1F42;
-      border: 1px solid rgba(196, 181, 253, 0.3);
-      border-radius: 5px;
-      color: #C4B5FD;
-      font-size: 9px;
-      font-weight: 700;
+      padding: 1.5px 6px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      color: var(--text-soft);
+      font-size: 8.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
       flex-shrink: 0;
+      text-transform: uppercase;
     }
     .media-badge.vtt {
-      background: #152F27;
-      border-color: rgba(110, 231, 183, 0.3);
-      color: #6EE7B7;
+      color: var(--ok);
+      border-color: rgba(110, 231, 183, 0.28);
+      background: rgba(110, 231, 183, 0.08);
     }
     .media-badge.audio {
-      background: #332614;
-      border-color: rgba(252, 211, 77, 0.3);
-      color: #FCD34D;
+      color: var(--warn);
+      border-color: rgba(252, 211, 77, 0.28);
+      background: rgba(252, 211, 77, 0.08);
     }
-    .filter-bar {
-      display: flex;
-      gap: 5px;
-      margin-bottom: 8px;
-      flex-wrap: wrap;
-    }
-    .filter-tab {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      color: var(--muted);
-      padding: 4px 8px;
-      font-size: 10px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.15s;
-    }
-    .filter-tab:hover {
-      color: var(--text);
-      border-color: #475569;
-    }
-    .filter-tab.active {
-      background: var(--bento-blue);
-      border-color: var(--bento-blue);
-      color: var(--ink-dark);
-      font-weight: 700;
-    }
-    .filter-tab[data-type="video"].active {
-      background: var(--bento-lavender);
-      border-color: var(--bento-lavender);
-    }
-    .filter-tab[data-type="audio"].active {
-      background: var(--bento-amber);
-      border-color: var(--bento-amber);
-    }
-    .filter-tab[data-type="subtitle"].active {
-      background: var(--bento-mint);
-      border-color: var(--bento-mint);
-    }
-    .filter-tab[data-type="links"].active {
-      background: var(--bento-blue);
-      border-color: var(--bento-blue);
-    }
-
-    .media-btn {
-      background: var(--accent);
-      border: none;
-      color: #fff;
-      padding: 5px 10px;
-      border-radius: 7px;
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background 0.15s;
-    }
-    .media-btn:hover { background: var(--accent-hover); }
-    .media-btn.done { background: var(--green); pointer-events: none; }
 
     .batch-controls {
       display: none;
@@ -263,135 +297,191 @@
     .batch-controls.visible { display: flex; }
     .batch-row { display: flex; gap: 6px; align-items: center; }
 
+    .media-btn {
+      background: var(--pearl);
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 4px 12px rgba(0, 0, 0, 0.35);
+      color: var(--ink);
+      padding: 4.5px 11px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.14s, opacity 0.14s;
+    }
+    .media-btn:hover { opacity: 0.92; transform: translateY(-0.5px); }
+    .media-btn:active { transform: scale(0.96); }
+    .media-btn.ghost {
+      background: var(--glass-subtle);
+      border-color: var(--border);
+      box-shadow: none;
+      color: var(--text-soft);
+    }
+    .media-btn.ghost:hover { border-color: var(--border-bright); color: var(--text); }
+    .media-btn.done {
+      background: rgba(110, 231, 183, 0.16);
+      border-color: rgba(110, 231, 183, 0.4);
+      box-shadow: none;
+      color: var(--ok);
+      pointer-events: none;
+    }
+
     .empty-media {
-      padding: 14px;
+      padding: 18px 14px;
       text-align: center;
       color: var(--muted);
       font-size: 11px;
-      background: var(--card);
+      line-height: 1.5;
+      background: rgba(255, 255, 255, 0.02);
       border: 1px dashed var(--border);
-      border-radius: var(--radius);
+      border-radius: 12px;
     }
 
-    .input-group { display: flex; flex-direction: column; gap: 7px; }
+    .input-group { display: flex; flex-direction: column; gap: 8px; }
     input[type="url"], input[type="text"] {
       width: 100%;
-      background: var(--input);
+      background: rgba(255, 255, 255, 0.045);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+      border-radius: 999px;
       color: var(--text);
-      padding: 7px 10px;
+      padding: 7.5px 13px;
       font-size: 11px;
       outline: none;
+      transition: border-color 0.16s, background 0.16s;
     }
-    input[type="url"]:focus, input[type="text"]:focus { border-color: var(--accent); }
+    input[type="url"]:focus, input[type="text"]:focus {
+      border-color: var(--border-bright);
+      background: rgba(255, 255, 255, 0.075);
+    }
+    input::placeholder { color: var(--muted); }
 
     .btn-row { display: flex; gap: 7px; }
     .btn-manual {
       flex: 1;
-      padding: 7px 10px;
-      background: #242936;
+      padding: 7px 12px;
+      background: var(--glass-subtle);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      color: var(--text);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      border-radius: 999px;
+      color: var(--text-soft);
       font-size: 11px;
-      font-weight: 600;
+      font-weight: 500;
       cursor: pointer;
-      transition: background 0.15s;
+      transition: all 0.15s;
     }
-    .btn-manual:hover { background: #31384A; }
+    .btn-manual:hover {
+      background: var(--glass-hover);
+      border-color: var(--border-bright);
+      color: var(--text);
+    }
     .btn-accent {
-      background: var(--accent);
-      border-color: var(--accent);
+      background: var(--pearl);
+      border-color: rgba(255, 255, 255, 0.45);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 6px 16px -6px rgba(0, 0, 0, 0.55);
+      color: var(--ink);
+      font-weight: 600;
     }
-    .btn-accent:hover { background: var(--accent-hover); }
+    .btn-accent:hover {
+      background: #ffffff;
+      color: var(--ink);
+      opacity: 0.94;
+    }
 
     .result {
-      margin-top: 7px;
-      padding: 7px 9px;
-      border-radius: 7px;
+      margin-top: 8px;
+      padding: 7px 11px;
+      border-radius: 10px;
       font-size: 11px;
       display: none;
     }
-    .result.ok  { background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); color: #6EE7B7; }
-    .result.err { background: rgba(244,63,94,0.12); border: 1px solid rgba(244,63,94,0.35); color: #FDA4AF; }
+    .result.ok {
+      background: rgba(110, 231, 183, 0.1);
+      border: 1px solid rgba(110, 231, 183, 0.28);
+      color: var(--ok);
+    }
+    .result.err {
+      background: rgba(244, 63, 94, 0.1);
+      border: 1px solid rgba(244, 63, 94, 0.28);
+      color: var(--danger);
+    }
 
     footer {
-      padding: 9px 14px;
+      padding: 4px 8px 2px;
       text-align: center;
       color: var(--muted);
       font-size: 10px;
-      background: var(--surface);
+      letter-spacing: 0.01em;
     }
   </style>
 </head>
 <body>
-
-  <header>
-    <div class="brand">
-      <img class="logo" src="icons/icon48.png" alt="NovaFetch" />
-      <div>
-        <h1>NovaFetch</h1>
-        <div class="version">Stream Sniffer & Batch Grabber</div>
+  <div class="shell">
+    <header class="glass-box">
+      <div class="brand">
+        <img class="logo" src="icons/icon48.png" alt="NovaFetch" />
+        <div>
+          <h1>NovaFetch</h1>
+          <div class="subtitle">Stream Capture &amp; Batch Grabber</div>
+        </div>
       </div>
-    </div>
-    <span class="ver-pill">v1.2.0</span>
-  </header>
+      <span class="ver-pill">v2.0.0</span>
+    </header>
 
-  <div class="section">
-    <div class="status-row">
+    <div class="glass-box status-row">
       <div class="status-left">
         <div class="dot" id="hostDot"></div>
-        <span class="status-text" id="hostStatus">Checking native bridge…</span>
+        <span class="status-text" id="hostStatus">Checking bridge…</span>
       </div>
       <label class="toggle-pill" title="Skip auto-capturing downloads smaller than 10 MB">
         <input type="checkbox" id="thresholdToggle" />
         <span>&gt;10 MB only</span>
       </label>
     </div>
-  </div>
 
-  <div class="section">
-    <div class="section-title">
-      <span>Detected Streams &amp; Page Links</span>
-      <span id="streamCount" style="background:#1D2C44; color:#7DD3FC; padding:2px 7px; border-radius:6px; font-weight:700;">0 found</span>
-    </div>
-    <div class="filter-bar" id="filterBar">
-      <button class="filter-tab active" data-type="all">All</button>
-      <button class="filter-tab" data-type="video">Video 🎬</button>
-      <button class="filter-tab" data-type="audio">Audio 🎵</button>
-      <button class="filter-tab" data-type="subtitle">Subtitles 💬</button>
-      <button class="filter-tab" data-type="links">Page Links 🔗</button>
-    </div>
+    <div class="glass-box section">
+      <div class="section-title">
+        <span>Streams &amp; Links</span>
+        <span class="count-pill" id="streamCount">0 found</span>
+      </div>
+      <div class="filter-bar" id="filterBar">
+        <button class="filter-tab active" data-type="all">All</button>
+        <button class="filter-tab" data-type="video">Video</button>
+        <button class="filter-tab" data-type="audio">Audio</button>
+        <button class="filter-tab" data-type="subtitle">Subs</button>
+        <button class="filter-tab" data-type="links">Links</button>
+      </div>
 
-    <div class="batch-controls" id="batchControls">
-      <div class="batch-row">
-        <input type="text" id="linkFilterInput" placeholder="Filter e.g. *.pdf, *.mp4, *.zip" />
-        <button class="media-btn" id="selectAllLinksBtn" type="button">All</button>
-        <button class="media-btn btn-accent" id="downloadSelectedBtn" type="button">Download Selected</button>
+      <div class="batch-controls" id="batchControls">
+        <div class="batch-row">
+          <input type="text" id="linkFilterInput" placeholder="Filter e.g. *.pdf, *.mp4, *.zip" />
+          <button class="media-btn ghost" id="selectAllLinksBtn" type="button">All</button>
+          <button class="media-btn" id="downloadSelectedBtn" type="button">Grab</button>
+        </div>
+      </div>
+
+      <div class="media-list" id="mediaList">
+        <div class="empty-media">Play media on this page to detect HLS, DASH, MP4, or subtitle streams.</div>
       </div>
     </div>
 
-    <div class="media-list" id="mediaList">
-      <div class="empty-media">Play the video on this page to detect streams (.m3u8, .mp4, subtitles).</div>
-    </div>
-  </div>
-
-  <div class="section">
-    <div class="section-title">Manual URL / Refresh Expired</div>
-    <div class="input-group">
-      <input type="text" id="urlInput" placeholder="https://... or magnet:?xt=urn:btih:... (.torrent / stream)" />
-      <div class="btn-row">
-        <button class="btn-manual" id="enqueueBtn">Send to NovaFetch</button>
-        <button class="btn-manual btn-accent" id="refreshBtn" title="Refresh expired 403/410 task URL in desktop">↻ Refresh Expired</button>
+    <div class="glass-box section">
+      <div class="section-title">Manual URL / Refresh Expired</div>
+      <div class="input-group">
+        <input type="text" id="urlInput" placeholder="https://… or magnet:?xt=urn:btih:…" />
+        <div class="btn-row">
+          <button class="btn-manual btn-accent" id="enqueueBtn">Send to NovaFetch</button>
+          <button class="btn-manual" id="refreshBtn" title="Refresh expired 403/410 task URL in desktop">Refresh Expired</button>
+        </div>
       </div>
+      <div class="result" id="result"></div>
     </div>
-    <div class="result" id="result"></div>
-  </div>
 
-  <footer>
-    Hold Alt/Del while clicking a link to bypass auto-capture
-  </footer>
+    <footer>
+      Hold Alt or Del while clicking a link to bypass capture
+    </footer>
+  </div>
 
   <script src="popup.js"></script>
 </body>

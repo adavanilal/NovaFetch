@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="obsidian" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A1D24"/>
+      <stop offset="52%" stop-color="#0B0D11"/>
+      <stop offset="100%" stop-color="#050608"/>
+    </linearGradient>
+    <radialGradient id="pearlGlow" cx="30%" cy="18%" r="68%">
+      <stop offset="0%" stop-color="#E6EBF5" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#A8B2C4" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glassRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.52"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="pearlMark" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#D4D9E2"/>
+    </linearGradient>
+  </defs>
+  <rect x="44" y="44" width="936" height="936" rx="224" fill="url(#obsidian)"/>
+  <rect x="44" y="44" width="936" height="936" rx="224" fill="url(#pearlGlow)"/>
+  <rect x="52" y="52" width="920" height="920" rx="216" fill="none" stroke="url(#glassRim)" stroke-width="14"/>
+  <!-- Subtle concentric orbital ring echoing the Liquid Glass radar -->
+  <circle cx="512" cy="512" r="326" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="8"/>
+  <!-- Pearl-White Download Arrow -->
+  <polygon points="444,200 580,200 580,444 726,444 512,692 298,444 444,444" fill="url(#pearlMark)"/>
+  <!-- Smoked Obsidian Diagonal Cut -->
+  <polygon points="540,224 456,384 516,384 478,518 570,348 508,348" fill="#0B0D11"/>
+  <!-- Frosted Pearl Base Capsule -->
+  <rect x="284" y="746" width="456" height="68" rx="34" fill="url(#pearlMark)"/>
+</svg>

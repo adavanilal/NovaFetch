@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """
-NovaFetch Brand Logo Generator
-==============================
-Generates vector-crisp, supersampled RGBA PNGs, multi-resolution Windows .ico,
-and matching SVG assets across both novafetch-desktop/assets/ and novafetch-extension/icons/.
+NovaFetch v2.0 Liquid Glass Brand Logo Generator
+================================================
+Generates smoked-obsidian + pearl-white Liquid Glass vector SVG, supersampled
+RGBA PNGs, and multi-resolution Windows .ico across:
+  - assets/
+  - novafetch-tauri/src-tauri/icons/ & novafetch-tauri/public/logo.png
+  - novafetch-extension/icons/
 """
 
 import math
@@ -11,38 +14,44 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DESKTOP_ASSETS = REPO_ROOT / "novafetch-desktop" / "assets"
+BRAND_ASSETS = REPO_ROOT / "assets"
+TAURI_ICONS = REPO_ROOT / "novafetch-tauri" / "src-tauri" / "icons"
+TAURI_PUBLIC = REPO_ROOT / "novafetch-tauri" / "public"
 EXT_ICONS = REPO_ROOT / "novafetch-extension" / "icons"
 
 SVG_CONTENT = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="nfBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#4338CA"/>
-      <stop offset="50%" stop-color="#5B4DF5"/>
-      <stop offset="100%" stop-color="#7C3AED"/>
+    <linearGradient id="obsidian" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A1D24"/>
+      <stop offset="52%" stop-color="#0B0D11"/>
+      <stop offset="100%" stop-color="#050608"/>
     </linearGradient>
-    <radialGradient id="nfGlow" cx="35%" cy="22%" r="65%">
-      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.38"/>
-      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    <radialGradient id="pearlGlow" cx="30%" cy="18%" r="68%">
+      <stop offset="0%" stop-color="#E6EBF5" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#A8B2C4" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="nfTray" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#22D3EE"/>
-      <stop offset="100%" stop-color="#38BDF8"/>
+    <linearGradient id="glassRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.52"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.06"/>
     </linearGradient>
-    <linearGradient id="nfBorder" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#A5B4FC" stop-opacity="0.75"/>
-      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.35"/>
+    <linearGradient id="pearlMark" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#D4D9E2"/>
     </linearGradient>
   </defs>
-  <rect x="48" y="48" width="928" height="928" rx="220" fill="url(#nfBg)"/>
-  <rect x="48" y="48" width="928" height="928" rx="220" fill="url(#nfGlow)"/>
-  <rect x="56" y="56" width="912" height="912" rx="212" fill="none" stroke="url(#nfBorder)" stroke-width="16"/>
-  <!-- Bold White Download Arrow -->
-  <polygon points="442,192 582,192 582,440 732,440 512,698 292,440 442,440" fill="#FFFFFF"/>
-  <!-- Diagonal Cyan Lightning Bolt inside shaft -->
-  <polygon points="542,212 456,376 518,376 476,520 572,342 510,342" fill="#22D3EE"/>
-  <!-- Cyan Base Tray -->
-  <rect x="272" y="746" width="480" height="78" rx="39" fill="url(#nfTray)"/>
+  <rect x="44" y="44" width="936" height="936" rx="224" fill="url(#obsidian)"/>
+  <rect x="44" y="44" width="936" height="936" rx="224" fill="url(#pearlGlow)"/>
+  <rect x="52" y="52" width="920" height="920" rx="216" fill="none" stroke="url(#glassRim)" stroke-width="14"/>
+  <!-- Subtle concentric orbital ring echoing the Liquid Glass radar -->
+  <circle cx="512" cy="512" r="326" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="8"/>
+  <!-- Pearl-White Download Arrow -->
+  <polygon points="444,200 580,200 580,444 726,444 512,692 298,444 444,444" fill="url(#pearlMark)"/>
+  <!-- Smoked Obsidian Diagonal Cut -->
+  <polygon points="540,224 456,384 516,384 478,518 570,348 508,348" fill="#0B0D11"/>
+  <!-- Frosted Pearl Base Capsule -->
+  <rect x="284" y="746" width="456" height="68" rx="34" fill="url(#pearlMark)"/>
 </svg>
 """
 
@@ -52,157 +61,176 @@ def _lerp(a: float, b: float, t: float) -> int:
 
 
 def _render_master(size: int = 1024) -> Image.Image:
-    # Render at 1024x1024 with smooth mathematical gradients and crisp polygons
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    px = img.load()
+    pad = int(size * 44 / 1024)
+    radius = int(size * 224 / 1024)
+    span = max(1, size - 2 * pad)
 
-    pad = int(size * 48 / 1024)
-    radius = int(size * 220 / 1024)
-    badge_span = size - 2 * pad
-
-    # 1. Rounded-squircle mask
+    # Squircle mask
     mask = Image.new("L", (size, size), 0)
-    mdraw = ImageDraw.Draw(mask)
-    mdraw.rounded_rectangle([pad, pad, size - pad, size - pad], radius=radius, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        [pad, pad, size - pad, size - pad], radius=radius, fill=255
+    )
 
-    # 2. Rich diagonal gradient + top-left cyan radial glow
+    # Smoked obsidian base + top-left diffused pearl glow
     bg = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     bpx = bg.load()
-    c1 = (67, 56, 202)    # #4338CA
-    c2 = (91, 77, 245)    # #5B4DF5
-    c3 = (124, 58, 237)   # #7C3AED
-    glow_cx, glow_cy = size * 0.34, size * 0.22
-    glow_r = size * 0.62
+    c1 = (26, 29, 36)   # #1A1D24
+    c2 = (11, 13, 17)   # #0B0D11
+    c3 = (5, 6, 8)      # #050608
+    glow_cx, glow_cy = size * 0.30, size * 0.18
+    glow_r = size * 0.68
 
     for y in range(pad, size - pad):
-        ny = (y - pad) / max(1, badge_span)
+        ny = (y - pad) / span
         for x in range(pad, size - pad):
-            nx = (x - pad) / max(1, badge_span)
+            nx = (x - pad) / span
             t = 0.5 * (nx + ny)
-            if t < 0.5:
-                u = t * 2.0
-                r = _lerp(c1[0], c2[0], u)
-                g = _lerp(c1[1], c2[1], u)
-                b = _lerp(c1[2], c2[2], u)
+            if t < 0.52:
+                u = t / 0.52
+                r, g, b = _lerp(c1[0], c2[0], u), _lerp(c1[1], c2[1], u), _lerp(c1[2], c2[2], u)
             else:
-                u = (t - 0.5) * 2.0
-                r = _lerp(c2[0], c3[0], u)
-                g = _lerp(c2[1], c3[1], u)
-                b = _lerp(c2[2], c3[2], u)
+                u = (t - 0.52) / 0.48
+                r, g, b = _lerp(c2[0], c3[0], u), _lerp(c2[1], c3[1], u), _lerp(c2[2], c3[2], u)
 
             dist = math.hypot(x - glow_cx, y - glow_cy)
             if dist < glow_r:
-                gt = (1.0 - dist / glow_r) ** 1.8 * 0.34
-                r = _lerp(r, 56, gt)
-                g = _lerp(g, 189, gt)
+                gt = ((1.0 - dist / glow_r) ** 1.9) * 0.28
+                r = _lerp(r, 232, gt)
+                g = _lerp(g, 238, gt)
                 b = _lerp(b, 248, gt)
 
             bpx[x, y] = (r, g, b, 255)
 
     img.paste(bg, (0, 0), mask)
 
-    # 3. Subtle inner rim highlight
+    # Diagonal glass specular rim highlight
     rim = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     rdraw = ImageDraw.Draw(rim)
-    rim_pad = pad + int(size * 8 / 1024)
-    rim_rad = radius - int(size * 8 / 1024)
-    rdraw.rounded_rectangle(
-        [rim_pad, rim_pad, size - rim_pad, size - rim_pad],
-        radius=rim_rad,
-        outline=(165, 180, 252, 115),
-        width=max(2, int(size * 14 / 1024)),
-    )
-    img = Image.alpha_composite(img, rim)
+    rp = pad + int(size * 8 / 1024)
+    rr = radius - int(size * 8 / 1024)
+    rw = max(2, int(size * 14 / 1024))
+    rdraw.rounded_rectangle([rp, rp, size - rp, size - rp], radius=rr, outline=(255, 255, 255, 22), width=rw)
+    # Bright top-left glass catchlight overlay masked to the rim
+    rim_alpha = rim.getchannel("A")
+    sheen = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    spx = sheen.load()
+    for y in range(pad, size - pad):
+        for x in range(pad, size - pad):
+            a_base = rim_alpha.getpixel((x, y))
+            if a_base:
+                diag = max(0.0, 1.0 - ((x - pad) + (y - pad)) / (span * 1.45))
+                alpha = int(min(255, 18 + (diag ** 1.6) * 140))
+                spx[x, y] = (248, 250, 255, alpha)
+    img = Image.alpha_composite(img, sheen)
 
-    # 4. Crisp Symmetrical Download Arrow + Inner Lightning Bolt + Cyan Tray (1024 space)
+    # Top frosted glass dome reflection (subtle horizon sheen)
+    dome = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ddraw = ImageDraw.Draw(dome)
+    ddraw.ellipse(
+        [-size * 0.15, -size * 0.35, size * 1.15, size * 0.50],
+        fill=(255, 255, 255, 16),
+    )
+    dome = dome.filter(ImageFilter.GaussianBlur(radius=size * 0.03))
+    dome_masked = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    dome_masked.paste(dome, (0, 0), mask)
+    img = Image.alpha_composite(img, dome_masked)
+
+    # Whisper-faint concentric orbital ring
     s = size / 1024.0
+    ring = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    rad = 326 * s
+    ImageDraw.Draw(ring).ellipse(
+        [512 * s - rad, 512 * s - rad, 512 * s + rad, 512 * s + rad],
+        outline=(255, 255, 255, 22),
+        width=max(2, int(8 * s)),
+    )
+    img = Image.alpha_composite(img, ring)
+
+    # Crisp Download Arrow + Smoked Cut + Frosted Pearl Capsule
     arrow_poly = [
-        (438 * s, 188 * s),
-        (586 * s, 188 * s),
-        (586 * s, 438 * s),
-        (736 * s, 438 * s),
-        (512 * s, 700 * s),
-        (288 * s, 438 * s),
-        (438 * s, 438 * s),
+        (444 * s, 200 * s),
+        (580 * s, 200 * s),
+        (580 * s, 444 * s),
+        (726 * s, 444 * s),
+        (512 * s, 692 * s),
+        (298 * s, 444 * s),
+        (444 * s, 444 * s),
     ]
     bolt_poly = [
-        (542 * s, 212 * s),
-        (456 * s, 376 * s),
-        (518 * s, 376 * s),
-        (476 * s, 520 * s),
-        (572 * s, 342 * s),
-        (510 * s, 342 * s),
+        (540 * s, 224 * s),
+        (456 * s, 384 * s),
+        (516 * s, 384 * s),
+        (478 * s, 518 * s),
+        (570 * s, 348 * s),
+        (508 * s, 348 * s),
     ]
-    tray_box = [268 * s, 748 * s, 756 * s, 826 * s]
-    tray_rad = 39 * s
+    tray_box = [284 * s, 746 * s, 740 * s, 814 * s]
+    tray_rad = 34 * s
 
-    # Soft shadow under foreground mark
+    # Soft ambient drop shadow beneath mark
     shadow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     sdraw = ImageDraw.Draw(shadow)
-    dy = 14 * s
-    sdraw.polygon([(x, y + dy) for x, y in arrow_poly], fill=(12, 10, 38, 105))
+    dy = 16 * s
+    sdraw.polygon([(x, y + dy) for x, y in arrow_poly], fill=(0, 0, 0, 145))
     sdraw.rounded_rectangle(
         [tray_box[0], tray_box[1] + dy, tray_box[2], tray_box[3] + dy],
         radius=tray_rad,
-        fill=(12, 10, 38, 105),
+        fill=(0, 0, 0, 145),
     )
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=14 * s))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=18 * s))
     img = Image.alpha_composite(img, shadow)
 
-    # Foreground White Download Arrow + Glowing Cyan Bolt & Tray
-    fg = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    fdraw = ImageDraw.Draw(fg)
-    fdraw.polygon(arrow_poly, fill=(255, 255, 255, 255))
-    fdraw.polygon(bolt_poly, fill=(34, 211, 238, 255))  # #22D3EE electric cyan bolt inside arrow!
+    # Pearl-white foreground with subtle vertical silver gradient
+    fg_mask = Image.new("L", (size, size), 0)
+    fmd = ImageDraw.Draw(fg_mask)
+    fmd.polygon(arrow_poly, fill=255)
+    fmd.polygon(bolt_poly, fill=0)
+    fmd.rounded_rectangle(tray_box, radius=tray_rad, fill=255)
 
-    # Electric Cyan Base Tray with horizontal gradient
-    tray_mask = Image.new("L", (size, size), 0)
-    tdraw = ImageDraw.Draw(tray_mask)
-    tdraw.rounded_rectangle(tray_box, radius=tray_rad, fill=255)
-    tray_grad = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    tpx = tray_grad.load()
-    x0, x1 = int(tray_box[0]), int(tray_box[2])
-    y0, y1 = int(tray_box[1]), int(tray_box[3])
-    for x in range(x0, min(size, x1 + 1)):
-        u = (x - x0) / max(1, (x1 - x0))
-        tr = _lerp(34, 56, u)
-        tg = _lerp(211, 189, u)
-        tb = _lerp(238, 248, u)
-        for y in range(y0, min(size, y1 + 1)):
-            tpx[x, y] = (tr, tg, tb, 255)
-    fg.paste(tray_grad, (0, 0), tray_mask)
+    pearl = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ppx = pearl.load()
+    y_top, y_bot = int(200 * s), int(814 * s)
+    for y in range(y_top, min(size, y_bot + 1)):
+        u = (y - y_top) / max(1, (y_bot - y_top))
+        r = _lerp(255, 206, u)
+        g = _lerp(255, 212, u)
+        b = _lerp(255, 224, u)
+        for x in range(int(270 * s), int(755 * s)):
+            ppx[x, y] = (r, g, b, 255)
 
-    img = Image.alpha_composite(img, fg)
+    img.paste(pearl, (0, 0), fg_mask)
     return img
 
 
 def main() -> None:
-    DESKTOP_ASSETS.mkdir(parents=True, exist_ok=True)
-    EXT_ICONS.mkdir(parents=True, exist_ok=True)
+    for d in (BRAND_ASSETS, TAURI_ICONS, TAURI_PUBLIC, EXT_ICONS):
+        d.mkdir(parents=True, exist_ok=True)
 
     master = _render_master(1024)
 
-    # Save master & desktop PNGs
-    master.resize((512, 512), Image.Resampling.LANCZOS).save(DESKTOP_ASSETS / "novafetch_512.png", "PNG")
-    master.resize((256, 256), Image.Resampling.LANCZOS).save(DESKTOP_ASSETS / "novafetch.png", "PNG")
-    master.resize((64, 64), Image.Resampling.LANCZOS).save(DESKTOP_ASSETS / "novafetch_64.png", "PNG")
-    master.resize((32, 32), Image.Resampling.LANCZOS).save(DESKTOP_ASSETS / "novafetch_32.png", "PNG")
-
-    # Save multi-resolution Windows ICO (taskbar, titlebar, explorer .exe)
+    # Canonical brand assets
+    master.resize((512, 512), Image.Resampling.LANCZOS).save(BRAND_ASSETS / "novafetch_512.png", "PNG")
+    master.resize((256, 256), Image.Resampling.LANCZOS).save(BRAND_ASSETS / "novafetch.png", "PNG")
+    master.resize((64, 64), Image.Resampling.LANCZOS).save(BRAND_ASSETS / "novafetch_64.png", "PNG")
+    master.resize((32, 32), Image.Resampling.LANCZOS).save(BRAND_ASSETS / "novafetch_32.png", "PNG")
     ico_sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
-    master.save(DESKTOP_ASSETS / "novafetch.ico", format="ICO", sizes=ico_sizes)
+    master.save(BRAND_ASSETS / "novafetch.ico", format="ICO", sizes=ico_sizes)
+    (BRAND_ASSETS / "novafetch.svg").write_text(SVG_CONTENT, encoding="utf-8")
 
-    # Save extension PNG icons
+    # Tauri v2 icons & web logo
+    master.resize((512, 512), Image.Resampling.LANCZOS).save(TAURI_ICONS / "icon.png", "PNG")
+    master.resize((128, 128), Image.Resampling.LANCZOS).save(TAURI_ICONS / "128x128.png", "PNG")
+    master.resize((64, 64), Image.Resampling.LANCZOS).save(TAURI_ICONS / "64x64.png", "PNG")
+    master.resize((32, 32), Image.Resampling.LANCZOS).save(TAURI_ICONS / "32x32.png", "PNG")
+    master.save(TAURI_ICONS / "icon.ico", format="ICO", sizes=ico_sizes)
+    master.resize((128, 128), Image.Resampling.LANCZOS).save(TAURI_PUBLIC / "logo.png", "PNG")
+
+    # Browser extension icons
     for sz in (16, 48, 128):
-        resized = master.resize((sz, sz), Image.Resampling.LANCZOS)
-        resized.save(EXT_ICONS / f"icon{sz}.png", "PNG")
+        master.resize((sz, sz), Image.Resampling.LANCZOS).save(EXT_ICONS / f"icon{sz}.png", "PNG")
 
-    # Save vector SVG for web/UI reference
-    (DESKTOP_ASSETS / "novafetch.svg").write_text(SVG_CONTENT, encoding="utf-8")
-
-    print("Generated NovaFetch logo assets:")
-    for p in sorted(list(DESKTOP_ASSETS.glob("*")) + list(EXT_ICONS.glob("*"))):
-        print(f"  - {p.relative_to(REPO_ROOT)} ({p.stat().st_size:,} bytes)")
+    print("Generated unified Liquid Glass logo assets across brand, Tauri, and extension.")
 
 
 if __name__ == "__main__":

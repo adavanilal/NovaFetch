@@ -112,7 +112,7 @@ safeSendMessage({ action: "ping_host" }, (resp, err) => {
     hostStatus.textContent = `Host v${resp.hostVersion ?? "2"} OK — Desktop offline`;
   } else {
     hostDot.className = "dot green";
-    hostStatus.textContent = `Connected (Desktop v${resp.daemonVersion ?? "1.2.0"})`;
+    hostStatus.textContent = `Connected · v${resp.daemonVersion ?? "2.0.0"}`;
   }
 });
 
@@ -181,13 +181,10 @@ function renderStreams() {
 
   filtered.forEach((m) => {
     const itemType = getItemType(m);
-    let icon = "🎬";
     let badgeClass = "media-badge";
     if (itemType === "subtitle") {
-      icon = "💬";
       badgeClass = "media-badge vtt";
     } else if (itemType === "audio") {
-      icon = "🎵";
       badgeClass = "media-badge audio";
     }
 
@@ -202,15 +199,12 @@ function renderStreams() {
     const nameRow = document.createElement("div");
     nameRow.className = "media-name";
 
-    const iconSpan = document.createElement("span");
-    iconSpan.textContent = icon;
     const labelSpan = document.createElement("span");
-    labelSpan.textContent = m.label || m.quality || "Media Stream";
+    labelSpan.textContent = (m.label || m.quality || "Media Stream").replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\s*/u, "");
     const badgeSpan = document.createElement("span");
     badgeSpan.className = badgeClass;
     badgeSpan.textContent = badgeText;
 
-    nameRow.appendChild(iconSpan);
     nameRow.appendChild(labelSpan);
     nameRow.appendChild(badgeSpan);
 
@@ -224,7 +218,7 @@ function renderStreams() {
 
     const btn = document.createElement("button");
     btn.className = "media-btn";
-    btn.textContent = "⬇ Download";
+    btn.textContent = "Download";
     btn.addEventListener("click", () => {
       btn.textContent = "Sending…";
       btn.disabled = true;

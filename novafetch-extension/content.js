@@ -133,17 +133,19 @@ const CSS = `
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 5px 9px 5px 8px;
-    background: #14171F;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 8px;
-    color: #F8FAFC;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    font-size: 12px;
-    font-weight: 600;
+    padding: 5px 8px 5px 8px;
+    background: linear-gradient(155deg, rgba(24, 27, 34, 0.80) 0%, rgba(10, 12, 16, 0.72) 100%);
+    backdrop-filter: blur(22px) saturate(155%);
+    -webkit-backdrop-filter: blur(22px) saturate(155%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 9999px;
+    color: #F5F6F8;
+    font-family: "Segoe UI Variable Text", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 11.5px;
+    font-weight: 500;
     line-height: 1;
     cursor: pointer;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.68);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 10px 28px rgba(0, 0, 0, 0.62);
     user-select: none;
     touch-action: none;
     opacity: 1;
@@ -151,20 +153,20 @@ const CSS = `
     pointer-events: auto !important;
     will-change: transform;
     isolation: isolate;
+    transition: border-color 0.16s ease, background 0.16s ease;
   }
   #novafetch-floating-bar:hover {
-    background: #1B1F2A;
-    border-color: rgba(255, 255, 255, 0.36);
+    background: linear-gradient(155deg, rgba(32, 36, 44, 0.88) 0%, rgba(14, 16, 21, 0.82) 100%);
+    border-color: rgba(255, 255, 255, 0.30);
   }
   #novafetch-floating-bar.nf-dragging {
     cursor: grabbing !important;
-    background: #1E2330;
-    border-color: #6366F1;
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+    border-color: rgba(255, 255, 255, 0.42);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 14px 36px rgba(0, 0, 0, 0.72);
   }
   #novafetch-floating-bar .nf-grip {
-    color: #8E96A8;
-    font-size: 11px;
+    color: rgba(255, 255, 255, 0.36);
+    font-size: 10px;
     letter-spacing: -1px;
     padding-right: 1px;
     cursor: grab;
@@ -177,166 +179,182 @@ const CSS = `
     white-space: nowrap;
   }
   #novafetch-floating-bar .nf-count {
-    background: #DCE7F5;
-    color: #111317;
+    background: #F4F5F7;
+    color: #0A0B0E;
     padding: 2px 6px;
-    border-radius: 6px;
-    font-size: 11px;
-    font-weight: 700;
+    border-radius: 9999px;
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
   #novafetch-floating-bar .nf-bar-close {
     background: transparent;
     border: none;
-    color: #8E96A8;
+    color: rgba(255, 255, 255, 0.48);
     font-size: 11px;
     line-height: 1;
     cursor: pointer;
     padding: 2px 4px;
-    border-radius: 5px;
+    border-radius: 9999px;
     margin-left: 1px;
   }
   #novafetch-floating-bar .nf-bar-close:hover {
-    color: #F8FAFC;
-    background: rgba(255, 255, 255, 0.12);
+    color: #F5F6F8;
+    background: rgba(255, 255, 255, 0.14);
   }
 
-  /* Dropdown Panel */
+  /* Smoked Liquid Glass Dropdown Panel */
   #novafetch-media-panel {
     position: fixed;
     z-index: 2147483647;
     top: 56px;
     left: 14px;
-    width: 424px;
+    width: 420px;
     max-width: calc(100vw - 16px);
     max-height: 430px;
     overflow-y: auto;
-    background: #141720;
-    border: 1px solid #2A2E3A;
-    border-top: 2px solid #6366F1;
-    border-radius: 14px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85), 0 0 24px rgba(99, 102, 241, 0.2);
-    color: #f8fafc;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(160deg, rgba(22, 24, 30, 0.86) 0%, rgba(9, 10, 14, 0.84) 100%);
+    backdrop-filter: blur(30px) saturate(160%);
+    -webkit-backdrop-filter: blur(30px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 18px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 24px 60px rgba(0, 0, 0, 0.82);
+    color: #F5F6F8;
+    font-family: "Segoe UI Variable Text", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-size: 12px;
-    padding: 12px;
+    padding: 13px;
     display: none;
     box-sizing: border-box;
   }
   #novafetch-media-panel.nf-open {
     display: block;
-    animation: nfFadeIn 0.18s ease-out;
+    animation: nfFadeIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   }
   @keyframes nfFadeIn {
-    from { opacity: 0; transform: translateY(-6px); }
-    to { opacity: 1; transform: translateY(0); }
+    from { opacity: 0; transform: translateY(-6px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
   }
 
   .nf-panel-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-bottom: 9px;
-    margin-bottom: 9px;
-    border-bottom: 1px solid #2A2E3A;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
   }
   .nf-panel-title {
-    font-weight: 700;
-    color: #f8fafc;
-    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    color: #F5F6F8;
+    font-size: 12.5px;
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
   }
   .nf-panel-close {
-    background: transparent;
-    border: none;
-    color: #8e96a8;
-    font-size: 16px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #B5BAC4;
+    font-size: 12px;
     cursor: pointer;
-    padding: 2px 7px;
-    border-radius: 6px;
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
   }
   .nf-panel-close:hover {
     color: #fff;
-    background: #242936;
+    border-color: rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.12);
   }
 
   .nf-media-list {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 6px;
   }
   .nf-media-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 10px;
     padding: 9px 11px;
-    background: #1A1D24;
-    border: 1px solid #2A2E3A;
-    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 12px;
     transition: background 0.15s, border-color 0.15s;
   }
   .nf-media-item:hover {
-    background: #212530;
-    border-color: rgba(99, 102, 241, 0.5);
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.22);
   }
   .nf-item-info {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    max-width: 280px;
+    max-width: 278px;
+    min-width: 0;
   }
   .nf-item-label {
-    font-weight: 600;
-    color: #f8fafc;
-    font-size: 12px;
+    font-weight: 500;
+    color: #F5F6F8;
+    font-size: 11.5px;
     display: flex;
     align-items: center;
     gap: 6px;
   }
   .nf-item-sub {
     font-size: 10px;
-    color: #8e96a8;
+    color: #767C89;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .nf-item-badge {
-    padding: 2px 6px;
-    background: #2A1F42;
-    border: 1px solid rgba(196, 181, 253, 0.35);
-    border-radius: 5px;
-    color: #C4B5FD;
-    font-size: 9px;
-    font-weight: 700;
+    padding: 1.5px 6px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 9999px;
+    color: #D4D9E2;
+    font-size: 8.5px;
+    font-weight: 600;
+    text-transform: uppercase;
   }
   .nf-item-badge.vtt {
-    background: #152F27;
-    border-color: rgba(110, 231, 183, 0.35);
+    background: rgba(110, 231, 183, 0.09);
+    border-color: rgba(110, 231, 183, 0.28);
     color: #6EE7B7;
   }
   .nf-item-badge.audio {
-    background: #332614;
-    border-color: rgba(252, 211, 77, 0.35);
+    background: rgba(252, 211, 77, 0.09);
+    border-color: rgba(252, 211, 77, 0.28);
     color: #FCD34D;
   }
   .nf-dl-btn {
-    background: #6366F1;
-    border: none;
-    color: #fff;
-    padding: 6px 12px;
-    border-radius: 7px;
-    font-size: 11px;
+    background: #F4F5F7;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 4px 12px rgba(0, 0, 0, 0.35);
+    color: #0A0B0E;
+    padding: 5px 12px;
+    border-radius: 9999px;
+    font-size: 10.5px;
     font-weight: 600;
     cursor: pointer;
-    transition: background 0.15s;
+    transition: opacity 0.15s, transform 0.15s;
     white-space: nowrap;
   }
   .nf-dl-btn:hover {
-    background: #4F46E5;
+    opacity: 0.92;
+    transform: translateY(-0.5px);
   }
   .nf-dl-btn.nf-done {
-    background: #10B981;
+    background: rgba(110, 231, 183, 0.18);
+    border-color: rgba(110, 231, 183, 0.4);
+    box-shadow: none;
+    color: #6EE7B7;
     pointer-events: none;
   }
 `;
@@ -933,30 +951,41 @@ function createLogoSvg(sizePx = 16) {
   svg.style.flexShrink = "0";
 
   const bg = document.createElementNS(ns, "rect");
-  bg.setAttribute("x", "48");
-  bg.setAttribute("y", "48");
-  bg.setAttribute("width", "928");
-  bg.setAttribute("height", "928");
-  bg.setAttribute("rx", "220");
-  bg.setAttribute("fill", "#4F46E5");
+  bg.setAttribute("x", "44");
+  bg.setAttribute("y", "44");
+  bg.setAttribute("width", "936");
+  bg.setAttribute("height", "936");
+  bg.setAttribute("rx", "224");
+  bg.setAttribute("fill", "#0D0F14");
+  bg.setAttribute("stroke", "rgba(255,255,255,0.28)");
+  bg.setAttribute("stroke-width", "18");
+
+  const ring = document.createElementNS(ns, "circle");
+  ring.setAttribute("cx", "512");
+  ring.setAttribute("cy", "512");
+  ring.setAttribute("r", "326");
+  ring.setAttribute("fill", "none");
+  ring.setAttribute("stroke", "rgba(255,255,255,0.12)");
+  ring.setAttribute("stroke-width", "10");
 
   const arrow = document.createElementNS(ns, "polygon");
-  arrow.setAttribute("points", "438,188 586,188 586,438 736,438 512,700 288,438 438,438");
-  arrow.setAttribute("fill", "#FFFFFF");
+  arrow.setAttribute("points", "444,200 580,200 580,444 726,444 512,692 298,444 444,444");
+  arrow.setAttribute("fill", "#F5F6F8");
 
   const bolt = document.createElementNS(ns, "polygon");
-  bolt.setAttribute("points", "542,212 456,376 518,376 476,520 572,342 510,342");
-  bolt.setAttribute("fill", "#22D3EE");
+  bolt.setAttribute("points", "540,224 456,384 516,384 478,518 570,348 508,348");
+  bolt.setAttribute("fill", "#0D0F14");
 
   const tray = document.createElementNS(ns, "rect");
-  tray.setAttribute("x", "268");
-  tray.setAttribute("y", "748");
-  tray.setAttribute("width", "488");
-  tray.setAttribute("height", "78");
-  tray.setAttribute("rx", "39");
-  tray.setAttribute("fill", "#22D3EE");
+  tray.setAttribute("x", "284");
+  tray.setAttribute("y", "746");
+  tray.setAttribute("width", "456");
+  tray.setAttribute("height", "68");
+  tray.setAttribute("rx", "34");
+  tray.setAttribute("fill", "#E8EBF1");
 
   svg.appendChild(bg);
+  svg.appendChild(ring);
   svg.appendChild(arrow);
   svg.appendChild(bolt);
   svg.appendChild(tray);

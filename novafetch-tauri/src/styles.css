@@ -1,0 +1,507 @@
+@import "tailwindcss";
+
+:root {
+  /* Alabaster Frosted Liquid Glass (Light Mode) */
+  --void: #eef1f5;
+  --grid-line: rgba(15, 23, 42, 0.045);
+  --orb-1: rgba(255, 255, 255, 0.9);
+  --orb-2: rgba(148, 163, 184, 0.25);
+  --orb-3: rgba(186, 200, 218, 0.24);
+  --spotlight: rgba(255, 255, 255, 0.5);
+
+  --glass-bg: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.44) 55%,
+    rgba(255, 255, 255, 0.58) 100%
+  );
+  --glass-strong-bg: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(248, 250, 252, 0.76) 100%
+  );
+  --glass-subtle-bg: rgba(15, 23, 42, 0.045);
+  --glass-active-bg: rgba(15, 23, 42, 0.085);
+  --glass-hover-bg: rgba(15, 23, 42, 0.06);
+  --glass-border: rgba(15, 23, 42, 0.1);
+  --glass-border-bright: rgba(255, 255, 255, 0.85);
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.05);
+  --glass-shadow: 0 16px 40px -18px rgba(15, 23, 42, 0.16),
+    0 2px 8px rgba(15, 23, 42, 0.04);
+  --glass-sheen: rgba(255, 255, 255, 0.75);
+
+  --text: #0d1015;
+  --text-secondary: #3e4552;
+  --text-muted: #717987;
+
+  --pill-solid-bg: #0e1014;
+  --pill-solid-text: #f7f8fa;
+  --pill-solid-chip-bg: rgba(255, 255, 255, 0.16);
+
+  --ok: #059669;
+  --ok-glow: rgba(16, 185, 129, 0.25);
+  --warn: #b45309;
+  --warn-soft: rgba(217, 119, 6, 0.12);
+  --danger: #be123c;
+  --danger-soft: rgba(225, 29, 72, 0.12);
+  --track: rgba(15, 23, 42, 0.09);
+  --filament: #0e1014;
+  --input-bg: rgba(255, 255, 255, 0.55);
+}
+
+html.dark {
+  /* Smoked Obsidian Liquid Glass (AERIUM-inspired) */
+  --void: #060708;
+  --grid-line: rgba(255, 255, 255, 0.026);
+  --orb-1: rgba(214, 220, 232, 0.19);
+  --orb-2: rgba(120, 134, 158, 0.14);
+  --orb-3: rgba(182, 168, 154, 0.08);
+  --spotlight: rgba(235, 240, 250, 0.07);
+
+  --glass-bg: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.078) 0%,
+    rgba(255, 255, 255, 0.024) 55%,
+    rgba(255, 255, 255, 0.044) 100%
+  );
+  --glass-strong-bg: linear-gradient(
+    160deg,
+    rgba(26, 28, 34, 0.84) 0%,
+    rgba(12, 13, 17, 0.82) 100%
+  );
+  --glass-subtle-bg: rgba(255, 255, 255, 0.045);
+  --glass-active-bg: rgba(255, 255, 255, 0.11);
+  --glass-hover-bg: rgba(255, 255, 255, 0.07);
+  --glass-border: rgba(255, 255, 255, 0.095);
+  --glass-border-bright: rgba(255, 255, 255, 0.22);
+  --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.19),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.03),
+    inset 1px 0 0 rgba(255, 255, 255, 0.05);
+  --glass-shadow: 0 22px 54px -22px rgba(0, 0, 0, 0.88),
+    0 4px 16px rgba(0, 0, 0, 0.35);
+  --glass-sheen: rgba(255, 255, 255, 0.13);
+
+  --text: #f5f6f8;
+  --text-secondary: #b5bac4;
+  --text-muted: #767c89;
+
+  --pill-solid-bg: #f4f5f7;
+  --pill-solid-text: #0a0b0e;
+  --pill-solid-chip-bg: #0a0b0e;
+
+  --ok: #6ee7b7;
+  --ok-glow: rgba(110, 231, 183, 0.32);
+  --warn: #fcd34d;
+  --warn-soft: rgba(252, 211, 77, 0.1);
+  --danger: #fda4af;
+  --danger-soft: rgba(244, 63, 94, 0.12);
+  --track: rgba(255, 255, 255, 0.085);
+  --filament: #f2f4f8;
+  --input-bg: rgba(255, 255, 255, 0.045);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--void);
+  color: var(--text);
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea,
+code,
+.selectable {
+  user-select: text;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-editorial {
+  font-family: "Georgia", "Times New Roman", serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.015em;
+}
+
+.font-display {
+  font-family: "Segoe UI Variable Display", "Segoe UI", "Inter", system-ui, sans-serif;
+  font-weight: 300;
+  letter-spacing: -0.03em;
+}
+
+/* ── Ambient Atmospheric Void + Architectural Grid ─────────────────────────── */
+
+.liquid-stage {
+  position: relative;
+  background: var(--void);
+  overflow: hidden;
+}
+
+.liquid-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 85% 80% at 50% 42%, #000 35%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 80% at 50% 42%, #000 35%, transparent 100%);
+}
+
+.liquid-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(95px);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.liquid-orb-1 {
+  width: 620px;
+  height: 460px;
+  top: -170px;
+  left: 16%;
+  background: radial-gradient(circle, var(--orb-1) 0%, transparent 70%);
+  animation: orb-drift-a 24s ease-in-out infinite alternate;
+}
+
+.liquid-orb-2 {
+  width: 520px;
+  height: 520px;
+  right: -110px;
+  top: 22%;
+  background: radial-gradient(circle, var(--orb-2) 0%, transparent 72%);
+  animation: orb-drift-b 30s ease-in-out infinite alternate;
+}
+
+.liquid-orb-3 {
+  width: 480px;
+  height: 360px;
+  bottom: -140px;
+  left: -80px;
+  background: radial-gradient(circle, var(--orb-3) 0%, transparent 70%);
+  animation: orb-drift-c 28s ease-in-out infinite alternate;
+}
+
+.liquid-cursor-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    560px circle at var(--stage-x, 50%) var(--stage-y, 20%),
+    var(--spotlight),
+    transparent 65%
+  );
+  transition: background 0.08s linear;
+}
+
+@keyframes orb-drift-a {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(70px, 45px, 0) scale(1.08);
+  }
+}
+
+@keyframes orb-drift-b {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-55px, 60px, 0) scale(0.95);
+  }
+}
+
+@keyframes orb-drift-c {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(65px, -40px, 0) scale(1.06);
+  }
+}
+
+/* ── Core Liquid Glass Surface with Pointer-Tracked Specular Sheen ─────────── */
+
+.glass-panel {
+  position: relative;
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(155%);
+  -webkit-backdrop-filter: blur(28px) saturate(155%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-rim), var(--glass-shadow);
+  overflow: hidden;
+}
+
+.glass-modal {
+  position: relative;
+  background: var(--glass-strong-bg);
+  backdrop-filter: blur(36px) saturate(170%);
+  -webkit-backdrop-filter: blur(36px) saturate(170%);
+  border: 1px solid var(--glass-border-bright);
+  box-shadow: var(--glass-rim), 0 32px 80px -20px rgba(0, 0, 0, 0.85);
+  overflow: hidden;
+}
+
+.glass-interactive::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    280px circle at var(--gx, 50%) var(--gy, 50%),
+    var(--glass-sheen),
+    transparent 65%
+  );
+  transition: opacity 0.25s ease;
+  z-index: 0;
+}
+
+.glass-interactive:hover::before {
+  opacity: 1;
+}
+
+.glass-interactive > * {
+  position: relative;
+  z-index: 1;
+}
+
+.glass-card-hover {
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
+}
+
+.glass-card-hover:hover {
+  transform: translateY(-1px);
+  border-color: var(--glass-border-bright);
+}
+
+/* ── Liquid Pills & Inputs ─────────────────────────────────────────────────── */
+
+.pill-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9999px;
+  background: var(--pill-solid-bg);
+  color: var(--pill-solid-text);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  font-weight: 500;
+  transition:
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.pill-primary:hover:not(:disabled) {
+  transform: translateY(-0.5px);
+  opacity: 0.94;
+}
+
+.pill-primary:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.pill-primary-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--pill-solid-chip-bg);
+  color: var(--pill-solid-bg);
+}
+
+.pill-glass {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--glass-subtle-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  color: var(--text-secondary);
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pill-glass:hover:not(:disabled) {
+  background: var(--glass-hover-bg);
+  border-color: var(--glass-border-bright);
+  color: var(--text);
+}
+
+.pill-glass:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.glass-input {
+  background: var(--input-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
+  color: var(--text);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.glass-input:focus {
+  border-color: var(--glass-border-bright);
+  background: var(--glass-hover-bg);
+  outline: none;
+}
+
+/* Native select option legibility on dark glass */
+html.dark select option {
+  background-color: #111318;
+  color: #f4f5f7;
+}
+
+/* ── Minimal Custom Scrollbar ──────────────────────────────────────────────── */
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(140, 146, 160, 0.22);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(140, 146, 160, 0.4);
+}
+
+/* ── Liquid Progress Filament ──────────────────────────────────────────────── */
+
+@keyframes liquid-flow {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.progress-liquid-active {
+  background: linear-gradient(
+    90deg,
+    rgba(244, 245, 247, 0.52) 0%,
+    rgba(255, 255, 255, 0.98) 48%,
+    rgba(244, 245, 247, 0.52) 100%
+  );
+  background-size: 200% 100%;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.32);
+  animation: liquid-flow 2.1s linear infinite;
+}
+
+html:not(.dark) .progress-liquid-active {
+  background: linear-gradient(
+    90deg,
+    rgba(14, 16, 20, 0.55) 0%,
+    rgba(14, 16, 20, 0.95) 48%,
+    rgba(14, 16, 20, 0.55) 100%
+  );
+  background-size: 200% 100%;
+  box-shadow: none;
+}
+
+/* ── Orbital Radar Pulse ───────────────────────────────────────────────────── */
+
+@keyframes radar-pulse {
+  0% {
+    transform: scale(0.86);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+.radar-ping {
+  animation: radar-pulse 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes radar-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.radar-orbit-slow {
+  animation: radar-orbit 18s linear infinite;
+}
+
+/* ── Entrance Transitions ──────────────────────────────────────────────────── */
+
+@keyframes nf-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(20px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+.drawer-enter {
+  animation: nf-slide-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes nf-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.modal-enter {
+  animation: nf-fade-up 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes nf-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.backdrop-enter {
+  animation: nf-fade-in 0.16s ease-out;
+}
