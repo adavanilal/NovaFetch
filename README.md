@@ -19,7 +19,7 @@
 
 ## Highlights (`v2.0.0`)
 
-- **Tiny & Instant Native Desktop App:** `6.74 MB` `NovaFetch.exe` (+ `0.15 MB` `WebView2Loader.dll`), `~3.2 MB` release ZIP (down from `81.7 MB` in Python `v1.2.0`), and `~82 ms` Native Messaging cold-start with zero temp unpacking.
+- **Tiny & Instant Native Desktop App:** `6.76 MB` `NovaFetch.exe` (+ `0.15 MB` `WebView2Loader.dll`), `~3.26 MB` release ZIP (down from `81.7 MB` in Python `v1.2.0`), and `~82 ms` Native Messaging cold-start with zero temp unpacking.
 - **Unified Liquid Glass Design System:** Smoked obsidian frosted panels, cursor-tracked specular sheen, architectural hair-line grid, monochrome pearl-white pill actions, concentric **Orbital Radar** visualizer, and matching icon/logo across desktop, tray, exe, extension popup, and in-page floating bar.
 - **Multi-Segment HTTP/HTTPS Engine:** Async `reqwest` (Windows SChannel TLS) with dynamic work-stealing (`> 512 KB` range splits), strict HTTP `206` validation, `ETag`/`Last-Modified` resume checks, HTML interstitial & `403`/`410` expired-link guards, transient retries, and token-bucket rate limiting.
 - **Pure-Rust BitTorrent v1 & Magnet Engine:** Raw `info` slice SHA-1 hashing, hex & Base32 magnet parsing, HTTP/UDP (BEP 15) trackers, Mainline DHT (BEP 5) fallback, BEP 9/10 `ut_metadata` fetch, choke-safe piece requeueing, block-bounds validation, and resumable checkpoints.
